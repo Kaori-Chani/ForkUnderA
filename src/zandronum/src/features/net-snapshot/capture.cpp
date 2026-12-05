@@ -57,6 +57,7 @@
 #include "features/net-snapshot/computation/proptell_compute.h"
 #include "features/net-snapshot/computation/sound_compute.h"
 #include "features/net-snapshot/computation/follow_compute.h"
+#include "features/net-snapshot/computation/flags_compute.h"
 #include "features/net-snapshot/computation/cosmetic_compute.h"
 #include "features/actormaterials/actormaterials.h"	// MaterialName, for a props slot
 #include "features/sound-amplify/computation/sound_amplify_compute.h"
@@ -228,6 +229,63 @@ static BYTE * g_terminalSeq = NULL;
 // The shooter NetID of a spawner-class missile at the last capture, 0 for none,
 // outside SnapEntityState since only an enter carries it.
 static WORD * g_targetAtId = NULL;
+
+// [Kaori-Chani] A missile's velocity remainders at the last capture, and whether its enter carries
+// them, outside SnapEntityState as the shooter is.
+static SnapVelFrac * g_velFracAtId = NULL;
+static BYTE * g_hasVelFrac = NULL;
+
+// [Kaori-Chani] Each id's flag words at the last capture, which FLAGS writes, and at the one
+// before, which the report's per-bit count compares.
+static SnapFlagWords * g_flagWords = NULL;
+static SnapFlagWords * g_prevFlagWords = NULL;
+// [Kaori-Chani] Each id's forced bits as ComputeForcedPack packs them, this capture's and the last,
+// SNAP_FORCED_PLAYER for a player's, which the census leaves out.
+static BYTE * g_forcedNow = NULL;
+static BYTE * g_forcedPrev = NULL;
+#define SNAP_FORCED_PLAYER	0x80
+typedef char snap_assert_forced_byte[(SNAP_FORCED_BITS < 8) ? 1 : -1];
+
+// [Kaori-Chani] The restated bits and the word order, which fail the build if actor.h or network.h
+// moves either.
+typedef char snap_assert_flag_bits[((SNAP_MF_SOLID == MF_SOLID)
+	&& (SNAP_MF_SHOOTABLE == MF_SHOOTABLE) && (SNAP_MF_NOBLOCKMAP == MF_NOBLOCKMAP)
+	&& (SNAP_MF_NOGRAVITY == MF_NOGRAVITY)
+	&& (SNAP_MF_NOCLIP == MF_NOCLIP) && (SNAP_MF_INCHASE == MF_INCHASE)
+	&& (SNAP_MF_FRIENDLY == MF_FRIENDLY) && (SNAP_MF2_ONMOBJ == MF2_ONMOBJ)
+	&& (SNAP_MF4_SCROLLMOVE == MF4_SCROLLMOVE) && (SNAP_MF4_VFRICTION == MF4_VFRICTION)
+	&& (SNAP_MF5_AVOIDINGDROPOFF == MF5_AVOIDINGDROPOFF)
+	&& (SNAP_MF5_NOINTERACTION == MF5_NOINTERACTION) && (SNAP_MF6_ARMED == MF6_ARMED)
+	&& (SNAP_MF6_INTRYMOVE == MF6_INTRYMOVE) && (SNAP_MF7_HANDLENODELAY == MF7_HANDLENODELAY)
+	&& (SNAP_RF_INVISIBLE == RF_INVISIBLE) && (SNAP_RF_FULLBRIGHT == RF_FULLBRIGHT)) ? 1 : -1];
+typedef char snap_assert_flag_order[((FLAGSET_FLAGS + SNAPFW_FLAGS7 == FLAGSET_FLAGS7)
+	&& (FLAGSET_FLAGSST + 1 == FLAGSET_FLAGS8)
+	&& (FLAGSET_FLAGS8 + (SNAPFW_MVFLAGS - SNAPFW_FLAGS8) == FLAGSET_MVFLAGS)
+	&& (FLAGSET_FLAGS8 + (SNAPFW_RENDERFLAGS - SNAPFW_FLAGS8) == FLAGSET_RENDERFLAGS)
+	&& (FLAGSET_FLAGS8 + (SNAPFW_RENDERFLAGS2 - SNAPFW_FLAGS8) == FLAGSET_RENDERFLAGS2)) ? 1 : -1];
+
+void zx::netsnapshot::ReadFlagWords(const AActor *pActor, DWORD words[SNAP_FLAGWORDS])
+{
+	words[SNAPFW_FLAGS] = pActor->flags;
+	words[SNAPFW_FLAGS2] = pActor->flags2;
+	words[SNAPFW_FLAGS3] = pActor->flags3;
+	words[SNAPFW_FLAGS4] = pActor->flags4;
+	words[SNAPFW_FLAGS5] = pActor->flags5;
+	words[SNAPFW_FLAGS6] = pActor->flags6;
+	words[SNAPFW_FLAGS7] = pActor->flags7;
+	words[SNAPFW_FLAGS8] = pActor->flags8;
+	words[SNAPFW_FLAGS9] = pActor->flags9;
+	words[SNAPFW_MVFLAGS] = pActor->mvFlags;
+	words[SNAPFW_FUAFLAGS] = pActor->fua_flags;
+	words[SNAPFW_RENDERFLAGS] = pActor->renderflags;
+	words[SNAPFW_BOUNCEFLAGS] = pActor->BounceFlags;
+	words[SNAPFW_RENDERFLAGS2] = pActor->renderflags2;
+}
+
+const SnapFlagWords* zx::netsnapshot::CapturedFlagWords(unsigned int id)
+{
+	return ((g_flagWords != NULL) && (id < SNAP_MAXID)) ? &g_flagWords[id] : NULL;
+}
 namespace zx { namespace netsnapshot {
 unsigned int g_targetEnters = 0, g_targetNoneEnters = 0;
 }} // namespace zx::netsnapshot
@@ -369,12 +427,57 @@ static void snap_CaptureActor(AActor* pActor, SnapEntityState& out)
 	// for a player and 0 below level 3, where the hidden legacy copy holds it.
 	out.tid = SuppressesLegacy(pActor, SNAPLEGACY_EXISTENCE) ? QuantTid(pActor->tid) : 0;
 
+	// [Kaori-Chani] The size off the class's at every level, since no mirror reads its hidden
+	// legacy copy's, and never a player's, whose live height is its crouch.
+	const AActor* const pDef = pActor->GetDefault();
+	out.sizeR = (pActor->player == NULL) ? QuantSize(pActor->radius, pDef->radius) : 0;
+	out.sizeH = (pActor->player == NULL) ? QuantSize(pActor->height, pDef->height) : 0;
+
+	// [Kaori-Chani] The floorclip for every actor at every level, since no mirror runs P_HitWater.
+	out.floorclip = QuantFloorClip(pActor->floorclip);
+
+	// [Kaori-Chani] The flag words off the class's where SetThingFlags is suppressed, under the
+	// carried mask at an enter as later, kept beside the state, which holds their summary.
+	out.flagMask = 0;
+	out.flagDigest = 0;
+	DWORD actor[SNAP_FLAGWORDS];
+	ReadFlagWords(pActor, actor);
+	// [Kaori-Chani] The forced bits at every level, for the census of the ones a script changes.
+	if (g_forcedNow != NULL)
+		g_forcedNow[out.id] = (pActor->player != NULL) ? (BYTE)SNAP_FORCED_PLAYER
+			: (BYTE)ComputeForcedPack(actor);
+	if (g_flagWords != NULL)
+	{
+		SnapFlagWords& fw = g_flagWords[out.id];
+		memset(&fw, 0, sizeof(fw));
+		if (SuppressesLegacy(pActor, SNAPLEGACY_EXISTENCE))
+		{
+			DWORD cls[SNAP_FLAGWORDS];
+			ReadFlagWords(pActor->GetDefault(), cls);
+			ComputeFlagCapture(actor, cls, fw);
+		}
+		SummarizeFlagWords(fw, out.flagMask, out.flagDigest);
+	}
+
 	// A spawner missile's shooter, for its enter.
 	if (g_targetAtId != NULL)
 	{
 		g_targetAtId[out.id] = ((pActor->flags & MF_MISSILE) && (pActor->target != NULL)
 			&& (pActor->target->NetID != 0) && ClassSpawns(pActor->GetClass()))
 			? (WORD)pActor->target->NetID : (WORD)0;
+	}
+
+	// [Kaori-Chani] A missile's remainders where its legacy spawn, which sent the exact velocity,
+	// is suppressed, and only when one is off its step.
+	if ((g_velFracAtId != NULL) && (g_hasVelFrac != NULL))
+	{
+		SnapVelFrac& vf = g_velFracAtId[out.id];
+		vf.v[0] = QuantVelFrac(pActor->velx);
+		vf.v[1] = QuantVelFrac(pActor->vely);
+		vf.v[2] = QuantVelFrac(pActor->velz);
+		g_hasVelFrac[out.id] = ((pActor->flags & MF_MISSILE)
+			&& SuppressesLegacy(pActor, SNAPLEGACY_EXISTENCE)
+			&& ((vf.v[0] != 0) || (vf.v[1] != 0) || (vf.v[2] != 0))) ? 1 : 0;
 	}
 
 	if (out.effects != 0)
@@ -731,6 +834,12 @@ int zx::netsnapshot::HealthBase(const PClass* pType)
 WORD zx::netsnapshot::EnterTarget(unsigned int id)
 {
 	return ((g_targetAtId != NULL) && (id < SNAP_MAXID)) ? g_targetAtId[id] : (WORD)0;
+}
+
+const SnapVelFrac* zx::netsnapshot::EnterVelFrac(unsigned int id)
+{
+	return ((g_hasVelFrac != NULL) && (id < SNAP_MAXID) && g_hasVelFrac[id])
+		? &g_velFracAtId[id] : NULL;
 }
 
 bool zx::netsnapshot::OwnsSpecialExpression(const PClass* pType)
@@ -2826,7 +2935,7 @@ static void snap_TallyGroups(WORD mask, const SnapEntityState& st)
 	static const WORD bits[SNAP_GROUP_COUNT] =
 	{
 		SNAPGRP_POS, SNAPGRP_POSZ, SNAPGRP_ANG, SNAPGRP_VELMISC, SNAPGRP_APPEAR, SNAPGRP_RENDER,
-		SNAPGRP_HEALTH, SNAPGRP_TID
+		SNAPGRP_HEALTH, SNAPGRP_TID, SNAPGRP_FLAGS, SNAPGRP_SIZE, SNAPGRP_FLOORCLIP
 	};
 	for (unsigned int g = 0; g < SNAP_GROUP_COUNT; ++g)
 	{
@@ -2836,6 +2945,33 @@ static void snap_TallyGroups(WORD mask, const SnapEntityState& st)
 			g_stats.grpBytes[g] += GroupBytesFor(ServerMapFrame(), bits[g], st);
 		}
 	}
+}
+
+// [Kaori-Chani] A FLAGS record's changed bits, for the report's records per flag bit; an enter's
+// are those off the class's.
+static void snap_TallyFlagBits(WORD mask, const SnapEntityState& st, bool enter)
+{
+	if (((mask & SNAPGRP_FLAGS) == 0) || (g_flagWords == NULL))
+		return;
+	SnapFlagWords none;
+	memset(&none, 0, sizeof(none));
+	++g_stats.flagRecs;
+	ComputeFlagBitTally(enter ? none : g_prevFlagWords[st.id], g_flagWords[st.id],
+		g_stats.flagBitRecs);
+}
+// [Kaori-Chani] The forced bits a captured non-player actor changed since the last capture, less
+// what the mirror's corpse rule makes, for the report's census.
+static void snap_TallyForced(const SnapEntityState& cur)
+{
+	if (g_forcedNow == NULL)
+		return;
+	const BYTE was = g_forcedPrev[cur.id], now = g_forcedNow[cur.id];
+	if ((was | now) & SNAP_FORCED_PLAYER)
+		return;
+	const uint32_t changed = ComputeForcedChanged(was, now,
+		(g_prevState[cur.id].misc & SNAPMISC_CORPSE) != 0, (cur.misc & SNAPMISC_CORPSE) != 0);
+	if (changed != 0)
+		ComputeForcedTally(changed, cur.classId, g_stats.forced);
 }
 static int g_lastCaptureTic = -1;
 
@@ -3010,6 +3146,18 @@ static void snap_Init()
 	g_idleTics = new WORD[SNAP_MAXID];
 	g_targetAtId = new WORD[SNAP_MAXID];
 	memset(g_targetAtId, 0, SNAP_MAXID * sizeof(WORD));
+	g_velFracAtId = new SnapVelFrac[SNAP_MAXID];
+	memset(g_velFracAtId, 0, SNAP_MAXID * sizeof(SnapVelFrac));
+	g_hasVelFrac = new BYTE[SNAP_MAXID];
+	memset(g_hasVelFrac, 0, SNAP_MAXID);
+	g_flagWords = new SnapFlagWords[SNAP_MAXID];
+	memset(g_flagWords, 0, SNAP_MAXID * sizeof(SnapFlagWords));
+	g_prevFlagWords = new SnapFlagWords[SNAP_MAXID];
+	memset(g_prevFlagWords, 0, SNAP_MAXID * sizeof(SnapFlagWords));
+	g_forcedNow = new BYTE[SNAP_MAXID];
+	memset(g_forcedNow, 0, SNAP_MAXID);
+	g_forcedPrev = new BYTE[SNAP_MAXID];
+	memset(g_forcedPrev, 0, SNAP_MAXID);
 	// classId is an actor network index, bounded by the same 16-bit space the
 	// wire format uses for entity ids.
 	g_enterByClass = new unsigned int[SNAP_MAXID];
@@ -3031,12 +3179,12 @@ static SnapIdCursor g_deltaIds;
 // Append one record to the delta buffer using the shared codec (format.h),
 // writing straight into the buffer with no intermediate copy.
 static void snap_AppendRecord(WORD id, WORD mask, WORD classId, const SnapEntityState& st,
-	WORD targetId = 0)
+	WORD targetId = 0, const SnapVelFrac* pFrac = NULL)
 {
 	const unsigned int base = g_deltaBuf.Size();
 	g_deltaBuf.Resize(base + SNAP_MAX_RECORD_BYTES);
 	const unsigned int n = WriteRecord(&g_deltaBuf[base], ServerMapFrame(),
-		id, g_deltaIds, mask, classId, st, NULL, targetId);
+		id, g_deltaIds, mask, classId, st, NULL, targetId, CapturedFlagWords(id), pFrac);
 	g_deltaBuf.Resize(base + n);
 }
 
@@ -3108,6 +3256,23 @@ static DWORD		g_propMark[SNAP_MAXID];
 static TArray<WORD>	g_propMarkedIds;
 // [Kaori-Chani] Ids whose args SetThingArguments would have sent since the capture last saw them.
 static BYTE			g_propArgsMarked[SNAP_MAXID];
+// [Kaori-Chani] Ids a one-shot SetThingProperty(APROP_Alpha) was suppressed for, and the exact
+// alpha each was told at, ExactAlphaOf's (0 for none), kept while its 63rd is the live one.
+static BYTE			g_propAlphaMarked[SNAP_MAXID];
+static WORD			g_propAlpha[SNAP_MAXID];
+// [Kaori-Chani] Ids a one-shot SetThingSpriteFrame was sent or suppressed for, and the sprite each
+// copied, held while the entity stays in that qstate with that sprite and frame.
+namespace {
+struct SnapPropSprite
+{
+	WORD	sprite;
+	BYTE	frame;
+	BYTE	held;
+	WORD	state;
+};
+}
+static BYTE			g_propSpriteMarked[SNAP_MAXID];
+static SnapPropSprite	g_propSprite[SNAP_MAXID];
 static unsigned int	g_propLive = 0, g_propChanges = 0;
 static unsigned int	g_propOverflow = 0, g_propTruncated = 0;
 static WORD			g_propPass = 0;
@@ -3131,18 +3296,38 @@ static WORD snap_PropGen()
 	return g_propGenNext;
 }
 
+// [Kaori-Chani] A class's material as InitActor starts its actors on it, since the defaults hold
+// only its name and their fua_material is always 0.
+static int snap_ClassMaterial(const AActor * pDef)
+{
+	const FName name = pDef->Ext().fua_MaterialName;
+	return (name == NAME_None) ? 0 : (zx::actormaterials::MaterialIndex(name.GetChars()) + 1);
+}
+
 // [Kaori-Chani] Whether anything is off the class defaults at all, answered from the fields
 // rather than by building the record, which is what the common entity costs.
 static bool snap_PropsOffDefaults(const AActor * pActor)
 {
 	const AActor * pDef = pActor->GetDefault();
+	const unsigned int id = pActor->NetID;
 	return (pActor->scaleX != pDef->scaleX) || (pActor->scaleY != pDef->scaleY)
-		|| (pActor->roll != pDef->roll) || (pActor->fua_material != pDef->fua_material)
+		|| (pActor->roll != pDef->roll) || (pActor->fua_material != snap_ClassMaterial(pDef))
 		|| (pActor->fua_materialSlot != 0)
-		|| (memcmp(pActor->args, pDef->args, sizeof(pActor->args)) != 0);
+		|| (memcmp(pActor->args, pDef->args, sizeof(pActor->args)) != 0)
+		|| (pActor->Ext().fillcolor != pDef->Ext().fillcolor) || (pActor->gravity != pDef->gravity)
+		|| ((id < SNAP_MAXID) && ((g_propAlpha[id] != 0) || (g_propSprite[id].held != 0)))
+		|| (pActor->Ext().SpriteOffsetX != pDef->Ext().SpriteOffsetX)
+		|| (pActor->Ext().SpriteOffsetY != pDef->Ext().SpriteOffsetY)
+		|| (pActor->Ext().ViewYaw != pDef->Ext().ViewYaw)
+		|| (pActor->Ext().ViewPitch != pDef->Ext().ViewPitch)
+		|| (pActor->Ext().ViewRoll != pDef->Ext().ViewRoll)
+		|| (pActor->Ext().SpriteAngle != pDef->Ext().SpriteAngle)
+		|| (pActor->Ext().SpriteRotation != pDef->Ext().SpriteRotation);
 }
 
 // What this actor carries away from its class: scale, roll, a material and args.
+// [Kaori-Chani] Then its stencil colour, its gravity, an exact alpha it was told, a copied sprite,
+// and its sprite offset, view angles and sprite angles.
 static SnapProps snap_PropsOf(const AActor * pActor)
 {
 	SnapProps p;
@@ -3159,7 +3344,7 @@ static SnapProps snap_PropsOf(const AActor * pActor)
 		p.flags |= SNAP_PROPS_ROLL;
 		p.roll = (WORD)(pActor->roll >> 16);
 	}
-	if (pActor->fua_material != pDef->fua_material)
+	if (pActor->fua_material != snap_ClassMaterial(pDef))
 	{
 		// By name, not by index: a name needs no agreement about the order the
 		// two ends read their GLDEFS in, and it travels once per change.
@@ -3200,6 +3385,55 @@ static SnapProps snap_PropsOf(const AActor * pActor)
 			p.args[a] = pActor->args[a];
 		}
 	}
+	// [Kaori-Chani] The stencil colour and gravity off their class's, as legacy's joiner sends.
+	if (pActor->Ext().fillcolor != pDef->Ext().fillcolor)
+	{
+		p.flags |= SNAP_PROPS_STENCIL;
+		p.stencil = pActor->Ext().fillcolor & 0xFFFFFF;
+	}
+	if (pActor->gravity != pDef->gravity)
+	{
+		p.flags |= SNAP_PROPS_GRAVITY;
+		p.gravity = QuantGravity(pActor->gravity);
+	}
+	// [Kaori-Chani] And the exact alpha a one-shot sender was suppressed for, as it was then.
+	const unsigned int id = pActor->NetID;
+	if ((id < SNAP_MAXID) && (g_propAlpha[id] != 0))
+	{
+		p.flags2 |= SNAP_PROPS2_ALPHA;
+		p.alpha = g_propAlpha[id];
+	}
+	// [Kaori-Chani] A sprite a one-shot sender copied, with the state it is drawn in.
+	if ((id < SNAP_MAXID) && (g_propSprite[id].held != 0))
+	{
+		p.flags2 |= SNAP_PROPS2_SPRITE;
+		p.sprite = g_propSprite[id].sprite;
+		p.frame = g_propSprite[id].frame;
+		p.spriteState = g_propSprite[id].state;
+	}
+	// [Kaori-Chani] The look an action sets once, each off its class as legacy's joiner sends it.
+	const ZxActorExt & ext = pActor->Ext();
+	const ZxActorExt & def = pDef->Ext();
+	if ((ext.SpriteOffsetX != def.SpriteOffsetX) || (ext.SpriteOffsetY != def.SpriteOffsetY))
+	{
+		p.flags2 |= SNAP_PROPS2_OFFSET;
+		p.offsetX = ext.SpriteOffsetX;
+		p.offsetY = ext.SpriteOffsetY;
+	}
+	if ((ext.ViewYaw != def.ViewYaw) || (ext.ViewPitch != def.ViewPitch)
+		|| (ext.ViewRoll != def.ViewRoll))
+	{
+		p.flags2 |= SNAP_PROPS2_VIEW;
+		p.viewYaw = QuantViewAngle(ext.ViewYaw);
+		p.viewPitch = QuantViewAngle(ext.ViewPitch);
+		p.viewRoll = QuantViewAngle(ext.ViewRoll);
+	}
+	if ((ext.SpriteAngle != def.SpriteAngle) || (ext.SpriteRotation != def.SpriteRotation))
+	{
+		p.flags2 |= SNAP_PROPS2_SPRITEANGLES;
+		p.spriteAngle = QuantDegrees(ext.SpriteAngle);
+		p.spriteRotation = QuantDegrees(ext.SpriteRotation);
+	}
 	return p;
 }
 
@@ -3208,7 +3442,12 @@ static bool snap_PropsDiffer(const SnapProps & a, const SnapProps & b)
 {
 	if (((a.flags | SNAP_PROPS_ARGS) != (b.flags | SNAP_PROPS_ARGS)) || (a.scaleX != b.scaleX)
 		|| (a.scaleY != b.scaleY) || (a.roll != b.roll) || (a.matLen != b.matLen)
-		|| (a.uniSet != b.uniSet))
+		|| (a.uniSet != b.uniSet) || (a.stencil != b.stencil) || (a.gravity != b.gravity)
+		|| (a.flags2 != b.flags2) || (a.alpha != b.alpha) || (a.sprite != b.sprite)
+		|| (a.frame != b.frame) || (a.spriteState != b.spriteState) || (a.offsetX != b.offsetX)
+		|| (a.offsetY != b.offsetY) || (a.viewYaw != b.viewYaw) || (a.viewPitch != b.viewPitch)
+		|| (a.viewRoll != b.viewRoll) || (a.spriteAngle != b.spriteAngle)
+		|| (a.spriteRotation != b.spriteRotation))
 		return true;
 	if (memcmp(a.material, b.material, a.matLen) != 0)
 		return true;
@@ -3270,6 +3509,31 @@ static bool snap_PropTakeSlot(WORD id, const SnapProps & live)
 	return true;
 }
 
+// [Kaori-Chani] A marked copy is taken while it differs from its state's sprite and frame, and goes
+// once the entity leaves that state or its sprite or frame moves.
+static void snap_PropSpriteNote(const AActor * pActor, WORD id)
+{
+	SnapPropSprite & s = g_propSprite[id];
+	if ((g_propSpriteMarked[id] == 0) && (s.held == 0))
+		return;
+	FState * pState = pActor->state;
+	const bool differs = (pState != NULL)
+		&& ((pActor->sprite != pState->sprite) || (pActor->frame != pState->GetFrame()));
+	const WORD q = (pState != NULL) ? QStateForState(pActor->GetClass(), pState)
+		: (WORD)SNAP_STATE_UNKNOWN;
+	if (g_propSpriteMarked[id] != 0)
+	{
+		g_propSpriteMarked[id] = 0;
+		s.held = (differs && (q != SNAP_STATE_UNKNOWN)) ? 1 : 0;
+		s.sprite = (WORD)pActor->sprite;
+		s.frame = (BYTE)pActor->frame;
+		s.state = q;
+	}
+	else if ((s.held != 0) && ((differs == false) || (q != s.state)
+		|| (pActor->sprite != s.sprite) || (pActor->frame != s.frame)))
+		s.held = 0;
+}
+
 // One captured entity, from the sweep. A slot is kept while the entity lives, since a set
 // going back to the class defaults has to travel as well.
 static void snap_PropCapture(const AActor * pActor)
@@ -3280,6 +3544,17 @@ static void snap_PropCapture(const AActor * pActor)
 	const bool argsMarked = (id != 0) && (g_propArgsMarked[id] != 0);
 	if (argsMarked)
 		g_propArgsMarked[id] = 0;
+	// [Kaori-Chani] A marked alpha is taken as it is now; a told one goes once its 63rd moves.
+	if ((id != 0) && (g_propAlphaMarked[id] != 0))
+	{
+		g_propAlphaMarked[id] = 0;
+		g_propAlpha[id] = ExactAlphaOf(pActor->alpha);
+	}
+	else if ((id != 0) && (g_propAlpha[id] != 0)
+		&& (QuantAlpha(pActor->alpha) != QuantAlpha((fixed_t)(long long)g_propAlpha[id])))
+		g_propAlpha[id] = 0;
+	if (id != 0)
+		snap_PropSpriteNote(pActor, id);
 	// [Kaori-Chani] The index answers in one step, so an entity already in the table costs the
 	// same whatever the table holds.
 	const WORD at = (id != 0) ? g_propByID[id] : (WORD)0;
@@ -3311,7 +3586,7 @@ static void snap_PropCapture(const AActor * pActor)
 		return;
 	const SnapProps live = snap_PropsOf(pActor);
 	const DWORD body = snap_PropMarkOf(live);
-	const SnapPropAction act = ComputePropTellOrSlot(mark, off, live.flags != 0, body, argsMarked);
+	const SnapPropAction act = ComputePropTellOrSlot(mark, off, PropsCarry(live), body, argsMarked);
 	if (act == SNAPPROPACT_NOTHING)
 		return;
 	if (act == SNAPPROPACT_TELL)
@@ -3389,6 +3664,10 @@ void zx::netsnapshot::PropForget()
 	memset(g_propByID, 0, sizeof(g_propByID));
 	memset(g_propMark, 0, sizeof(g_propMark));
 	memset(g_propArgsMarked, 0, sizeof(g_propArgsMarked));
+	memset(g_propAlphaMarked, 0, sizeof(g_propAlphaMarked));
+	memset(g_propAlpha, 0, sizeof(g_propAlpha));
+	memset(g_propSpriteMarked, 0, sizeof(g_propSpriteMarked));
+	memset(g_propSprite, 0, sizeof(g_propSprite));
 	g_propMarkedIds.Clear();
 	g_propLive = 0;
 }
@@ -3406,7 +3685,7 @@ bool zx::netsnapshot::PropsToTell(WORD netID, SnapProps & out)
 	// Read live rather than from the mark: a re-entry and a joiner both need what the
 	// entity carries now, and a difference the capture has not seen yet takes a slot next pump.
 	out = snap_PropsOf(pActor);
-	return (out.flags != 0);
+	return PropsCarry(out);
 }
 
 const WORD * zx::netsnapshot::PropsMarkedIds(unsigned int & count)
@@ -3636,7 +3915,9 @@ static void snap_CaptureAndMeasure()
 			else if (MissileFlagged(cur.misc)
 				&& ClassSpawns(NETWORK_GetClassFromIdentification(cur.classId)))
 				++g_targetNoneEnters;
-			snap_AppendRecord(cur.id, EnterMask(cur), cur.classId, cur, target);
+			snap_AppendRecord(cur.id, EnterMask(cur), cur.classId, cur, target,
+				EnterVelFrac(cur.id));
+			snap_TallyFlagBits(EnterMask(cur), cur, true);
 			g_idleTics[cur.id] = 0;
 		}
 		else
@@ -3652,6 +3933,7 @@ static void snap_CaptureAndMeasure()
 					++animOnly;
 
 				snap_TallyGroups(mask, cur);
+				snap_TallyFlagBits(mask, cur, false);
 
 				snap_AppendRecord(cur.id, mask, 0, cur);
 				g_idleTics[cur.id] = 0;
@@ -3663,6 +3945,7 @@ static void snap_CaptureAndMeasure()
 			}
 			else
 				++settled;
+			snap_TallyForced(cur);
 		}
 
 		// The population census, per capture, which the report divides by
@@ -3679,6 +3962,10 @@ static void snap_CaptureAndMeasure()
 		}
 
 		g_prevState[cur.id] = cur;
+		if (g_flagWords != NULL)
+			g_prevFlagWords[cur.id] = g_flagWords[cur.id];
+		if (g_forcedNow != NULL)
+			g_forcedPrev[cur.id] = g_forcedNow[cur.id];
 	}
 
 	// Leaves, present last frame and absent now, as id-with-mask-0 tombstones.
@@ -3693,6 +3980,10 @@ static void snap_CaptureAndMeasure()
 			g_idleTics[id] = 0;
 			// The next entity on this id is told its own set, not read as a change.
 			g_propMark[id] = SNAPPROP_MARK_NONE;
+			g_propAlphaMarked[id] = 0;
+			g_propAlpha[id] = 0;
+			g_propSpriteMarked[id] = 0;
+			g_propSprite[id].held = 0;
 		}
 	}
 
@@ -4211,6 +4502,31 @@ bool zx::netsnapshot::SuppressesLegacyArgs( const AActor *pActor, bool bEveryone
 	if (bEveryone && (pActor != NULL) && (pActor->NetID > 0) && (pActor->NetID < SNAP_MAXID))
 		g_propArgsMarked[pActor->NetID] = 1;
 	return SuppressesLegacy(pActor, SNAPLEGACY_EXISTENCE);
+}
+
+bool zx::netsnapshot::SuppressesLegacyAlpha( const AActor *pActor, bool bEveryone )
+{
+	// Only where the snapshot is the alpha's one carrier, and not for the joiner's, as args.
+	const bool bSuppressed = SuppressesLegacy(pActor, SNAPLEGACY_EXISTENCE);
+	if (bSuppressed && bEveryone && (pActor != NULL) && (pActor->NetID > 0)
+		&& (pActor->NetID < SNAP_MAXID))
+		g_propAlphaMarked[pActor->NetID] = 1;
+	return bSuppressed;
+}
+
+bool zx::netsnapshot::SuppressesLegacySprite( const AActor *pActor, bool bEveryone )
+{
+	// At any level, since a level-2 mirror draws from its state as a level-3 one does.
+	if (bEveryone && (pActor != NULL) && (pActor->player == NULL) && (pActor->NetID > 0)
+		&& (pActor->NetID < SNAP_MAXID))
+		g_propSpriteMarked[pActor->NetID] = 1;
+	return SuppressesLegacy(pActor, SNAPLEGACY_EXISTENCE);
+}
+
+void zx::netsnapshot::ForgetAlphaMark( const AActor *pActor )
+{
+	if ((pActor != NULL) && (pActor->NetID > 0) && (pActor->NetID < SNAP_MAXID))
+		g_propAlphaMarked[pActor->NetID] = 0;
 }
 
 bool zx::netsnapshot::SuppressesLegacy( const AActor *pActor, int updateClass )
