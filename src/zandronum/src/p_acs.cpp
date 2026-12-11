@@ -5292,6 +5292,14 @@ void DLevelScript::DoSetActorProperty (AActor *actor, int property, int value)
 	}
 }
 
+// [Kaori-Chani] A CLIENTSIDE script's read of a non-player's target, counted on a client by the
+// monster target census.
+static void ACS_NoteTargetRead(bool clientside, AActor *from, int kind)
+{
+	if (clientside && (from != NULL) && (from->player == NULL))
+		zx::netsnapshot::NoteScriptTargetRead(from, kind, from->target != NULL);
+}
+
 int DLevelScript::GetActorProperty (int tid, int property)
 {
 	AActor *actor = SingleActorFromTID (tid, activator);
@@ -5348,7 +5356,9 @@ int DLevelScript::GetActorProperty (int tid, int property)
 							}
 	case APROP_Score:		return actor->Ext().Score;
 	case APROP_MasterTID:	return DoGetMasterTID (actor);
-	case APROP_TargetTID:	return (actor->target != NULL)? actor->target->tid : 0;
+	case APROP_TargetTID:
+		ACS_NoteTargetRead(fua_clientside, actor, SNAPTGR_TARGETTID);	// [Kaori-Chani]
+		return (actor->target != NULL)? actor->target->tid : 0;
 	case APROP_TracerTID:	return (actor->tracer != NULL)? actor->tracer->tid : 0;
 	case APROP_WaterLevel:	return actor->waterlevel;
 	case APROP_ScaleX: 		return (int)(actor->scaleX);
@@ -6182,10 +6192,14 @@ static void SetUserVariable(AActor *self, FName varname, int index, int value)
 	const zx::decorateuzdoom::UserVarSlot slot = zx::decorateuzdoom::FindUserVar(self, varname, zx::decorateuzdoom::kUserVarEither, index);
 	if (slot.miss != zx::decorateuzdoom::kUserVarFound)
 		return;
+	// [Kaori-Chani] The user-variable census counts the write, a script's, from the value before.
+	const double before = zx::decorateuzdoom::LoadUserVar(slot);
 	if (slot.isFloat)
 		zx::decorateuzdoom::StoreUserVar(slot, zx::decorateuzdoom::ComputeUserVarFromAcs(value));
 	else
 		zx::decorateuzdoom::StoreUserVar(slot, value);
+	zx::netsnapshot::NoteUserVarWrite(self, SNAPUV_ACS, slot.isFloat, before,
+		zx::decorateuzdoom::LoadUserVar(slot));
 }
 
 static int GetUserVariable(AActor *self, FName varname, int index)
@@ -6196,6 +6210,24 @@ static int GetUserVariable(AActor *self, FName varname, int index)
 		return zx::acsfields::GetField(self, varname.GetChars(), index);
 	const double value = zx::decorateuzdoom::LoadUserVar(slot);
 	return slot.isFloat ? zx::decorateuzdoom::ComputeUserVarToAcs(value) : int(value);
+}
+
+// [Kaori-Chani] fua_SetField, its write to an int user_ variable counted by the user-variable
+// census as a script's.
+static bool ACS_SetFieldNoted(AActor *actor, const char *name, int index, int value,
+	const zx::playerfields::PropertyWriter &writer)
+{
+	zx::decorateuzdoom::UserVarSlot slot = { NULL, false, zx::decorateuzdoom::kUserVarNotDeclared };
+	if ((actor != NULL) && (name != NULL))
+		slot = zx::decorateuzdoom::FindUserVar(actor, FName(name, true),
+			zx::decorateuzdoom::kUserVarEither, index);
+	const bool counted = (slot.miss == zx::decorateuzdoom::kUserVarFound) && !slot.isFloat;
+	const double before = counted ? zx::decorateuzdoom::LoadUserVar(slot) : 0;
+	const bool written = zx::acsfields::SetField(actor, name, index, value, writer);
+	if (counted && written)
+		zx::netsnapshot::NoteUserVarWrite(actor, SNAPUV_ACS, false, before,
+			zx::decorateuzdoom::LoadUserVar(slot));
+	return written;
 }
 
 // Converts fixed- to floating-point as required.
@@ -6547,6 +6579,9 @@ int DLevelScript::CallFunction(int argCount, int funcIndex, SDWORD *args, struct
 				AActor *ptr = SingleActorFromTID(args[1], activator);
 				if (argCount > 2)
 				{
+					// [Kaori-Chani] The monster target census counts a read of the target.
+					if (args[2] & AAPTR_TARGET)
+						ACS_NoteTargetRead(fua_clientside, ptr, SNAPTGR_POINTER);
 					ptr = COPY_AAPTR(ptr, args[2]);
 				}
 				if (ptr == activator) ptr = NULL;
@@ -6558,7 +6593,10 @@ int DLevelScript::CallFunction(int argCount, int funcIndex, SDWORD *args, struct
 		case ACSF_SetActivator:
 			if (argCount > 1 && args[1] != AAPTR_DEFAULT) // condition (x != AAPTR_DEFAULT) is essentially condition (x).
 			{
-				activator = COPY_AAPTR(SingleActorFromTID(args[0], activator), args[1]);
+				AActor *const from = SingleActorFromTID(args[0], activator);
+				if (args[1] & AAPTR_TARGET)
+					ACS_NoteTargetRead(fua_clientside, from, SNAPTGR_POINTER);	// [Kaori-Chani]
+				activator = COPY_AAPTR(from, args[1]);
 			}
 			else
 			{
@@ -6577,6 +6615,8 @@ int DLevelScript::CallFunction(int argCount, int funcIndex, SDWORD *args, struct
 				}
 				else
 				{
+					// [Kaori-Chani] The monster target census counts a read of the target.
+					ACS_NoteTargetRead(fua_clientside, actor, SNAPTGR_SETACTIVATOR);
 					actor = actor->target;
 				}
 				if (actor != NULL) // [FDARI] moved this (actor != NULL)-branch inside the other, so that it is only tried when it can be true
@@ -7519,6 +7559,11 @@ doplaysound:			if (funcIndex == ACSF_PlayActorSound)
 				actor = SingleActorFromTID(tid1, activator);
 				AActor * actor2 = tid2 == tid1 ? actor : SingleActorFromTID(tid2, activator);
 
+				// [Kaori-Chani] The monster target census counts each side that selects a target.
+				if (args[0] & AAPTR_TARGET)
+					ACS_NoteTargetRead(fua_clientside, actor, SNAPTGR_POINTEREQUAL);
+				if (args[1] & AAPTR_TARGET)
+					ACS_NoteTargetRead(fua_clientside, actor2, SNAPTGR_POINTEREQUAL);
 				return COPY_AAPTR(actor, args[0]) == COPY_AAPTR(actor2, args[1]);
 			}
 			break;
@@ -7656,7 +7701,9 @@ doplaysound:			if (funcIndex == ACSF_PlayActorSound)
 		{
 			const zx::playerfields::PropertyWriter writer = { this, []( void *script, AActor *target, int property, int value )
 				{ static_cast<DLevelScript *>( script )->DoSetActorProperty( target, property, value ); } };
-			return zx::acsfields::SetField( zx::acshandles::ActorOf( args[0] ), FBehavior::StaticLookupString( args[1] ), argCount > 3 ? args[3] : 0, args[2], writer );
+			return ACS_SetFieldNoted( zx::acshandles::ActorOf( args[0] ),
+				FBehavior::StaticLookupString( args[1] ), argCount > 3 ? args[3] : 0, args[2],
+				writer );
 		}
 
 		case ACSF_fua_HandlePlayer:

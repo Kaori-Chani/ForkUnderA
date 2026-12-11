@@ -1616,7 +1616,7 @@ args) number 0 on Chillax MAP13 and Sunder MAP11 and up to half a map's entities
 content (grass, lights, gibs), but cost 0.0-0.1 records a tic a client after the join, so a list
 would save only their enter records at a join. Decided with Phase 6's bulk baseline.
 
-**Mirror spawns.** A client-side spawn - `A_SpawnItemEx` with `SXF_CLIENTSIDE`, or any of the four
+**Mirror spawns.** A client-side spawn - `A_SpawnItemEx` with `SXF_CLIENTSIDE`, or any of the nine
 spawners on a `+CLIENTSIDEONLY` class - is never made by the server, so a mirror runs exactly those
 actions:
 - **Gate in `SetState`**: `nofunction`, `g_bSnapMirrorSpawns` up, `this` a `NETFL_MIRROR`, and a
@@ -2772,17 +2772,23 @@ FILL` timer stays in the tree as the acceptance test.
 visible death removed before +3 has one try under loss; `later copies cut` cannot tell those from
 `TNT1` chains except per class.
 
-**Branch detection lags the branch**, in over half of cases by 7-15 tics. Not delivery - `event age
-<2t` is ~95% - but sampling: a branch is observed on a pass rather than at the moment it happens, so
-a 2-6 tic transient can be partly missed even when the event arrives promptly.
+**Branch detection lags the branch**, in over half of cases by 7-15 tics. The `event age <2t` ~95%
+once quoted here against delivery measured the wrong clock, a frame number less a game tic, so
+delivery is not ruled out. Sampling is one cause: a branch is observed on a pass rather than at the
+moment it happens, so a 2-6 tic transient can be partly missed even when the event arrives promptly.
 
 
 #### Known limits
 
 **Mirror spawns (§6.3).**
-- Only the nine spawner actions run on a mirror, so client-side ACS a state starts has no producer.
-  Phase 6 step 3c2 closed native `Tick` effects, a fast projectile's trail and rocket and grenade
-  smoke being each client's own (§6.1), or placed them, as the speed trail below.
+- Only the nine spawner actions run on a mirror, so a client-side script a state starts comes from
+  the server's actor: `ACS_Execute`, `ACS_NamedExecute` and `A_CallSpecial` send `ACSScriptExecute`,
+  and at level 3 `A_ClientsideACSExecute` does too, where no client holds a copy to run it. Each
+  client runs the script with the mirror as its activator. A spawning `{ }` block runs every call
+  on a mirror but these, which `codeptr_NamedScriptHeld` and `A_ClientsideACSExecute` refuse
+  there. Phase 6 step 3c2 closed native
+  `Tick` effects, a fast projectile's trail and rocket and grenade smoke being each client's own
+  (§6.1), or placed them, as the speed trail below.
 - At level 3 no client draws another player's speed trail. The remote pawn is a hidden copy, whose
   `Tick` returns before `APowerSpeed::DoEffect`, and it is placed, never given velocity. The
   trail's mirror drew TNT1A before the trail lost its NetID, so nothing visible was lost. Step 6
@@ -2791,10 +2797,12 @@ a 2-6 tic transient can be partly missed even when the event arrives promptly.
   every mirror has it forced, so a server script's change to it neither stops nor starts the smoke.
 - A mirror never runs `A_Jump`, so it follows the default chain; a branch state's spawns come only
   from a record's jump, late, and random tail variants lean to the default branch.
-- `A_SetUserVar` never runs on a mirror, so a spawner parameter reading a user variable sees the
-  class default.
-- A mirror's health is the class default; only client-side ACS could read it. `SNAPMISC_CORPSE` can
-  set it to 0 if that ever matters.
+- No user variable crosses the wire, so a mirror's user variables start at the class default, 0.
+  The setters run on a mirror only inside a `{ }` block that spawns, which runs every call it
+  holds; elsewhere a spawner parameter reading a user variable sees the class default.
+- At level 3 a non-player mirror's health is the server's, its class base plus the health group's
+  difference (`ghost_TakeHealth`). Below level 3 the server sends `SetThingHealth` to the hidden
+  legacy copy, so the mirror keeps the class default, which only client-side ACS could read.
 - Below ~35 fps eight frames exceed the 8-tic advance clamp, and a FAR mirror loses the tics past
   it, their spawns included.
 - A misprediction can double or miss one spawn; the jump and resync counts bound it.

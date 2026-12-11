@@ -16,6 +16,9 @@
 
 // SnapPSpriteState and the other wire types, included here, not left to order.
 #include "features/net-snapshot/format.h"
+#include "features/net-snapshot/computation/uvcensus_compute.h"	// [Kaori-Chani] SNAPUV_
+#include "features/net-snapshot/computation/brcensus_compute.h"	// [Kaori-Chani] SNAPBRB_
+#include "features/net-snapshot/computation/unwalk_compute.h"	// [Kaori-Chani] SNAPUW_
 
 // The pump, at the end of every SERVER_Tick: the capture, each client's delta
 // sent as SVC2_SNAPSHOT datagrams, and the statistics (capture.md).
@@ -48,6 +51,23 @@ unsigned int NowMS();
 // True when the snapshot channel has taken over this update class for this
 // actor, so no legacy command is sent (players: SuppressesLegacyPlayer).
 bool SuppressesLegacy( const AActor *pActor, int updateClass );
+
+// [Kaori-Chani] SuppressesLegacy's existence class for legacy's spawn senders, which also notes the
+// ask for the id census; bOneClient for a send to one client alone, as a joiner's.
+bool SuppressesLegacySpawn( const AActor *pActor, bool bOneClient );
+
+// [Kaori-Chani] A write to one of an actor's user variables, by its source (SNAPUV_) and the
+// value before and after, for the user-variable census; the server's alone count.
+void NoteUserVarWrite( const AActor *pActor, int source, bool isFloat, double before,
+	double after );
+
+// [Kaori-Chani] SendClientsideScript sent A_ClientsideACSExecute's start for pActor, counted by
+// its class for the cosmetic census.
+void NoteClientsideScriptSent( const AActor *pActor );
+
+// [Kaori-Chani] An action that can branch pActor ran (SNAPBRB_), gathered for the branch
+// census at its next capture; the server's alone count.
+void NoteBranchCause( const AActor *pActor, int bit );
 
 // [Doruk-Aksoy] SuppressesLegacy's animation class for an actor's own frame, state, death and explosion, which still go for one no capture has carried yet (ComputeAnimGoesBeforeCarry).
 bool SuppressesLegacyAnim( const AActor *pActor );
@@ -243,6 +263,12 @@ void ClientSoundIds(unsigned int client, BYTE answer);
 // pass sends as a SNAPEV_BRANCH event.
 bool BranchedThisTic(unsigned int id);
 
+// [Kaori-Chani] The branch census's arrival: a branch this client's pass queued, the first event
+// or record that carries one to the client, and a client's unsent branches forgotten.
+void NoteBranchPending(unsigned int client, unsigned int id);
+void NoteBranchSent(unsigned int client, unsigned int id);
+void ForgetBranchClient(unsigned int client);
+
 }} // namespace zx::netsnapshot
 
 // Declared only, for units without info.h or dobjtype.h; PClass is a struct, or
@@ -330,8 +356,13 @@ WORD QStateForState(const PClass * pType, FState * pState);
 
 namespace zx { namespace netsnapshot {
 
+// [Kaori-Chani] pReason, when given, takes why the answer is underivable (SNAPUW_) or SNAPUW_NONE.
 int AppearDerivable(WORD classId, WORD wasQState, BYTE wasQTics,
-	int elapsedTics, WORD curQState);
+	int elapsedTics, WORD curQState, int * pReason = NULL);
+
+// [Kaori-Chani] One appearance decision of a class, with its SNAPUW_ reason, for the unwalkable
+// census.
+void NoteAppearDecision(WORD classId, int reason);
 
 // This tic's psprite state for every player slot (MAXPLAYERS, by player
 // number), weaponClass 0 for a slot with no player, pawn or weapon.

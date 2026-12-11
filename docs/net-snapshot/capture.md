@@ -1,6 +1,6 @@
 # capture: the server's snapshot tick
 
-Covers: src/zandronum/src/features/net-snapshot/computation/proptell_compute.h, src/zandronum/src/features/net-snapshot/computation/proptell_compute.cpp, src/zandronum/src/features/net-snapshot/computation/proptell_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/propcensus_compute.h, src/zandronum/src/features/net-snapshot/computation/propcensus_compute.cpp, src/zandronum/src/features/net-snapshot/computation/propcensus_compute_test.cpp, src/zandronum/src/features/net-snapshot/capture.h, src/zandronum/src/features/net-snapshot/capture.cpp, src/zandronum/src/features/net-snapshot/report.h, src/zandronum/src/features/net-snapshot/report.cpp, src/zandronum/src/features/net-snapshot/computation/budget_compute.h, src/zandronum/src/features/net-snapshot/computation/budget_compute.cpp, src/zandronum/src/features/net-snapshot/computation/budget_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/law_compute.h, src/zandronum/src/features/net-snapshot/computation/law_compute.cpp, src/zandronum/src/features/net-snapshot/computation/law_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/catchup_compute.h, src/zandronum/src/features/net-snapshot/computation/catchup_compute.cpp, src/zandronum/src/features/net-snapshot/computation/catchup_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/cosmetic_compute.h, src/zandronum/src/features/net-snapshot/computation/cosmetic_compute.cpp, src/zandronum/src/features/net-snapshot/computation/cosmetic_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/flags_compute.h, src/zandronum/src/features/net-snapshot/computation/flags_compute.cpp, src/zandronum/src/features/net-snapshot/computation/flags_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/skybox_compute.h, src/zandronum/src/features/net-snapshot/computation/skybox_compute.cpp, src/zandronum/src/features/net-snapshot/computation/skybox_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/modeltext_compute.h, src/zandronum/src/features/net-snapshot/computation/modeltext_compute.cpp, src/zandronum/src/features/net-snapshot/computation/modeltext_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/trail_compute.h, src/zandronum/src/features/net-snapshot/computation/trail_compute.cpp, src/zandronum/src/features/net-snapshot/computation/trail_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/legacy_compute.h, src/zandronum/src/features/net-snapshot/computation/legacy_compute.cpp, src/zandronum/src/features/net-snapshot/computation/legacy_compute_test.cpp
+Covers: src/zandronum/src/features/net-snapshot/computation/unwalk_compute.h, src/zandronum/src/features/net-snapshot/computation/unwalk_compute.cpp, src/zandronum/src/features/net-snapshot/computation/unwalk_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/dirtycls_compute.h, src/zandronum/src/features/net-snapshot/computation/dirtycls_compute.cpp, src/zandronum/src/features/net-snapshot/computation/dirtycls_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/brcensus_compute.h, src/zandronum/src/features/net-snapshot/computation/brcensus_compute.cpp, src/zandronum/src/features/net-snapshot/computation/brcensus_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/tgtcensus_compute.h, src/zandronum/src/features/net-snapshot/computation/tgtcensus_compute.cpp, src/zandronum/src/features/net-snapshot/computation/tgtcensus_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/uvcensus_compute.h, src/zandronum/src/features/net-snapshot/computation/uvcensus_compute.cpp, src/zandronum/src/features/net-snapshot/computation/uvcensus_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/idcensus_compute.h, src/zandronum/src/features/net-snapshot/computation/idcensus_compute.cpp, src/zandronum/src/features/net-snapshot/computation/idcensus_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/proptell_compute.h, src/zandronum/src/features/net-snapshot/computation/proptell_compute.cpp, src/zandronum/src/features/net-snapshot/computation/proptell_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/propcensus_compute.h, src/zandronum/src/features/net-snapshot/computation/propcensus_compute.cpp, src/zandronum/src/features/net-snapshot/computation/propcensus_compute_test.cpp, src/zandronum/src/features/net-snapshot/capture.h, src/zandronum/src/features/net-snapshot/capture.cpp, src/zandronum/src/features/net-snapshot/report.h, src/zandronum/src/features/net-snapshot/report.cpp, src/zandronum/src/features/net-snapshot/computation/budget_compute.h, src/zandronum/src/features/net-snapshot/computation/budget_compute.cpp, src/zandronum/src/features/net-snapshot/computation/budget_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/law_compute.h, src/zandronum/src/features/net-snapshot/computation/law_compute.cpp, src/zandronum/src/features/net-snapshot/computation/law_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/catchup_compute.h, src/zandronum/src/features/net-snapshot/computation/catchup_compute.cpp, src/zandronum/src/features/net-snapshot/computation/catchup_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/cosmetic_compute.h, src/zandronum/src/features/net-snapshot/computation/cosmetic_compute.cpp, src/zandronum/src/features/net-snapshot/computation/cosmetic_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/flags_compute.h, src/zandronum/src/features/net-snapshot/computation/flags_compute.cpp, src/zandronum/src/features/net-snapshot/computation/flags_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/skybox_compute.h, src/zandronum/src/features/net-snapshot/computation/skybox_compute.cpp, src/zandronum/src/features/net-snapshot/computation/skybox_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/modeltext_compute.h, src/zandronum/src/features/net-snapshot/computation/modeltext_compute.cpp, src/zandronum/src/features/net-snapshot/computation/modeltext_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/trail_compute.h, src/zandronum/src/features/net-snapshot/computation/trail_compute.cpp, src/zandronum/src/features/net-snapshot/computation/trail_compute_test.cpp, src/zandronum/src/features/net-snapshot/computation/legacy_compute.h, src/zandronum/src/features/net-snapshot/computation/legacy_compute.cpp, src/zandronum/src/features/net-snapshot/computation/legacy_compute_test.cpp
 
 ## Responsibility
 
@@ -221,7 +221,8 @@ Capture helpers the per-client pass and the client use:
   crossed. The one walker for everything that reproduces the server's animation advance.
 - `AppearDerivable`: whether the client gets from what it was told to what the server holds by
   itself (`SNAP_APPEAR_DERIVABLE`, `SNAP_APPEAR_DIVERGED`, `SNAP_APPEAR_UNWALKABLE`), within
-  `SNAP_APPEAR_MAX_TICS`. Takes wire values only.
+  `SNAP_APPEAR_MAX_TICS`. Takes wire values only, and names an underivable answer's reason
+  for the unwalkable census below.
 - `BranchedThisTic`, `BranchCensus`, `BranchReset`: the branch detector's answer per id, its census,
   and its reset.
 - `StraightReset`: clears the straightness tracker.
@@ -269,8 +270,8 @@ The property slots:
 - `fua_snap_propclasses`: which classes hold the slots, run while the table is full. It reads
   the table as it stands and tallies it with `ComputePropClassCensus` -- most slots first, the
   lower class id breaking a tie -- naming each class, how many slots it holds and which fields of
-  either flags byte those slots carry. On demand, not kept per window, so a pump pays nothing for
-  it; during a fight the table is at its peak anyway. A slot whose entity has gone since the
+  the three flags bytes those slots carry. On demand, not kept per window, so a pump pays nothing
+  for it; during a fight the table is at its peak anyway. A slot whose entity has gone since the
   capture is counted as `(gone)` rather than skipped, and `PropStats` is read without its reset
   so the report's window is left alone.
   - It then prints the sends from the table since it last ran, by class, counted only under
@@ -341,6 +342,104 @@ The motion laws (`computation/law_compute.h`):
   difference stays within `SNAP_GRAV_ZTOL`; a run of `SNAP_STRAIGHT_MIN` is trusted. The first
   moving tic starts the straight run and leaves the gravity run and the velz change as they were.
 
+The id census, which actors the capture takes with a NetID against those legacy would have sent:
+- `SuppressesLegacySpawn`: `SuppressesLegacy`'s existence class for legacy's six spawn senders
+  (`SpawnThing`, `SpawnThingExact`, `LevelSpawnThing`, `SpawnPuff`, `SpawnMissile`,
+  `SpawnMissileExact`), which notes the ask for the actor's id, one to a single client
+  (`SVCF_ONLYTHISCLIENT`, a joiner's) apart. A server-side-only actor is no ask, as legacy sends
+  it to nobody, and the NoNetID senders never ask.
+- `ComputeIdAsked`, `ComputeIdCaptured`, `ComputeIdWindowEnd` (`computation/idcensus_compute.h`):
+  each id's flags for its actor's life, cleared when the id passes to another actor, and each
+  class's tally over the report's window. The `[snap] id census` line prints the ids first
+  captured, those a sender asked about (suppressed, and to a joiner) and those captured with no
+  ask, which legacy never sent, with the classes most never (`ComputeIdCensusTop`);
+  `fua_snap_idcensus` lists every class over the window so far, or those whose name holds its
+  argument, and `snap_IdCensusWindowEnd` clears the window's marks and tallies as the report
+  window resets.
+
+The user-variable census, which classes' mirrored states pass a user variable, which a mirror
+holds at 0, and how the server writes them:
+- `snap_UserVarReads`: where a class's state parameters read a user variable, from
+  `StateParams.ReadsUserVar`, which thingdef sets as it sets `callsSpecial`, for a parameter whose
+  resolve made a user variable's `FxClassMember`. It answers a spawner's or client mark's state
+  (the action's parameters, or those of a { } block's calls a mirror runs), elsewhere only, or
+  nowhere, found once a class.
+- `NoteUserVarWrite`: a write on the server, with the value before and after, from A_SetUserVar
+  and the three like it (`thingdef_codeptr.cpp`), `SetUserVariable`, `SetUserArray` and
+  `fua_SetField` (`p_acs.cpp`), and a block's assignment (`blocks.cpp`). UDMF `user_` values,
+  a map reset and a save's load are not counted.
+- `ComputeUserVarShape`, `ComputeUserVarNote`, `ComputeUserVarCount`, `ComputeUserVarTop`
+  (`computation/uvcensus_compute.h`): a write is the same value, a step (an int by at most
+  `SNAPUV_STEP_INT`, a float by `SNAPUV_STEP_FLOAT`) or a jump, tallied by class and source, an
+  actor's tic counted once for a write and once for a change. The `[snap] uservar reads` line
+  prints the classes whose spawner parameters read one, those that read one only elsewhere,
+  how many of each are in play this window, and the spawner readers that changed one. The
+  `[snap] uservar writes` line prints the writes and their actor-tics, the changes by shape and
+  source, and the classes with most changed actor-tics, as a rate over their captured ones when
+  they have an id. `fua_snap_uservars` lists every class with a write over the window, or those
+  whose name holds its argument, and `snap_UserVarWindowEnd` clears the tallies as the report
+  window resets.
+
+The monster target census, how often a monster's target changes, which a level-3 mirror does
+not hold, and how often a CLIENTSIDE script reads one:
+- The capture walk takes each live monster's target (`MF_COUNTKILL` or `MF3_ISMONSTER`, health
+  above 0) against the one its id's actor held at its last capture.
+- `ComputeTargetChange`, `ComputeTargetNote`, `ComputeTargetTop`
+  (`computation/tgtcensus_compute.h`): the first capture, the same target, one acquired, lost
+  or switched for another, tallied by class with the actor-tics hunting. The `[snap] monster
+  targets` line prints the window's totals and switches a hunting actor-tic, with the classes
+  that switch most; `fua_snap_targets` lists every class, or those whose name holds its
+  argument, and `snap_TargetWindowEnd` clears the tallies as the report window resets.
+- `ComputeScriptTargetNote`, `ComputeScriptTargetReads`, `ComputeScriptTargetTop`: a client's
+  count of a CLIENTSIDE script reading a non-player's target, as the server never runs those
+  scripts; see `NoteScriptTargetRead` in [ghostactor.md](ghostactor.md).
+
+The branch census, what made a captured actor leave its state's chain and how late on the game
+clock its branch reached each client:
+- `NoteBranchCause`: an action that can branch an actor ran on the server, gathered on its id
+  until the capture walk, which classifies the id's branch and clears them: `A_Jump`'s draw and
+  any other jump through `DoJump` (`thingdef_codeptr.cpp`), `A_MonsterRefire`, `A_CPosRefire`,
+  `A_SpidRefire` and `A_SentinelRefire`, and `A_Chase`'s melee or missile state (`p_enemy.cpp`).
+- `NoteBranchPending`, `NoteBranchSent`, `ForgetBranchClient`: the client pass queues a branch
+  for a client the entity is present for within the cull distance, its first `SNAPEV_BRANCH`
+  copy or record with the appearance group is its carrier, and a client's reset forgets its
+  unsent branches. One still unsent when the next comes counts as superseded.
+- `ComputeBranchCause`, `ComputeBranchLateTics`, `ComputeBranchLateBucket`, `ComputeBranchArrive`,
+  `ComputeBranchTotal`, `ComputeBranchMainCause`, `ComputeBranchTop`
+  (`computation/brcensus_compute.h`): a cause is the first of a random `A_Jump`, a refire, a
+  chase and another jump that the bits hold, or another; a lateness is the tics from the
+  branch's capture to its carrier plus half the client's ping in tics, bucketed 0, 1, 2, 3-4,
+  5-8 and more. The `[snap] branches by cause` line prints the window's branches by cause, with
+  the classes that branch most and each one's main cause, and the `[snap] branch arrival` line
+  the lateness histogram, each cause's mean and the superseded. `fua_snap_branches` lists every
+  class, or those whose name holds its argument, and `snap_BranchWindowEnd` clears the tallies
+  as the report window resets.
+
+The dirty census by class, whose dirty records the capture writes and which groups their bytes
+go to:
+- `snap_TallyGroups` takes each dirty record's groups, and their bytes, by the class the capture
+  took, beside the census by group (not an enter's, which carries all of them).
+- `ComputeDirtyClassNote`, `ComputeDirtyGroupName`, `ComputeDirtyClassTopGroup`,
+  `ComputeDirtyClassTop` (`computation/dirtycls_compute.h`): a record counts once for its class
+  and once in each of its groups with that group's bytes. The `[snap] dirty by class` line prints
+  the classes with most dirty bytes, each one's records and bytes a second of game time and the
+  group its bytes go to most; `fua_snap_dirtyclasses` lists every class's groups, or those whose
+  name holds its argument, and `snap_DirtyClassWindowEnd` clears the tallies with the report's
+  own.
+
+The unwalkable census, why appearance suppression sent a record the client could not derive:
+- `NoteAppearDecision`: each of the client pass's appearance decisions, by class, with the
+  reason `AppearDerivable` gave.
+- `ComputeUnwalkWalkReason`, `ComputeUnwalkReasonName`, `ComputeUnwalkNote`,
+  `ComputeUnwalkCount`, `ComputeUnwalkMainReason`, `ComputeUnwalkTop`
+  (`computation/unwalk_compute.h`): an unknown state or class, phase 255, no earlier appearance,
+  past `SNAP_APPEAR_MAX_TICS`, a chain that ends, then the walk's flags: held, the step cap, a
+  random duration alone, one with a Fast/Slow state, Fast/Slow alone; or a clean walk that
+  landed elsewhere. The `[snap] unwalkable` line prints the decisions underivable by reason, with
+  the classes most often so and each one's main reason; `fua_snap_unwalkable` lists every class,
+  or those whose name holds its argument, and `snap_UnwalkWindowEnd` clears the tallies once the
+  line has printed.
+
 Cosmetic classes and events (see [Cosmetic actors](design.md#63-cosmetic-actors)):
 - `NoteSpawnNetID`: a NetID handed out, counted by what spawned it.
 - `NoteCosmetic*` (3): a spawn before its NetID (true when it gets none, at mode 2, or at any mode
@@ -350,6 +449,17 @@ Cosmetic classes and events (see [Cosmetic actors](design.md#63-cosmetic-actors)
   fixed row's action (`A_Tracer`, `A_BrainScream`, `A_BrainExplode`) spawned it and the actor
   running that action has a NetID, so its client copy or mirror runs the action too. Which action
   is running is the spawner's state's own, as `CallAction` runs it.
+- `ComputeCosSafeNames` (`computation/cosmetic_compute.h`): the actions a class may call and stay
+  cosmetic, the user-variable setters, scalar and array, among them; an action on none of the
+  classifier's lists makes its class networked, "calls" and the action's name.
+- `ComputeCosDress`: a copy event's dress, off its class's material (the one `InitActor` starts
+  it on) and holding uniforms of its own, which the event does not carry. Each copy event counts
+  by class, FUA_EFFECT's apart, as their pooled copy holds neither; the `[snap] cosmetic dress`
+  line prints the window's, and `fua_snap_cosmetics` marks each class FUA_EFFECT and with a class
+  material, with its dressed copies and totals of both.
+- `NoteClientsideScriptSent`: `SendClientsideScript` sent `A_ClientsideACSExecute`'s start,
+  counted by the actor's class; the `[snap] clientside script sends` line prints the window's,
+  and `fua_snap_cosmetics` each class's.
 - `FastProjectileEffect`, `ComputeTrailLeftToClients` (`computation/trail_compute.h`): a fast
   projectile's `Effect` runs through the module, and on a server with the snapshot on, a spawn
   inside a networked projectile's `Effect`, its trail, takes neither a NetID nor an event at any
@@ -559,7 +669,7 @@ client's references after every ack and prints `[snap] reference check`.
 
 ## Engine hooks
 
-Each site carries a `[Kaori-Chani]` line. Twenty-eight stock files call this header:
+Each site carries a `[Kaori-Chani]` line. Thirty-two stock files call this header:
 - `sv_main.cpp`: `SERVER_Tick` calls `ServerTick`; the client connect, disconnect and ack paths; the
   sound table after `SnapJoin` and each ack's answer; the sector skybox table after the default
   skybox in the full update (`SendSectorSkyboxes`); the remote `MovePlayer` gate; the unreliable
@@ -567,14 +677,18 @@ Each site carries a `[Kaori-Chani]` line. Twenty-eight stock files call this hea
   `CountLegacySendRaw`); the mover gate at a join (`SendMoverGateTo`); and the catch-up clamp
   (`CatchUpTics`).
 - `sv_commands.cpp`: the legacy suppression tests in the actor and local-player commands
-  (`SuppressesLegacy`, `SuppressesLegacyAnim`, `SuppressesLegacyLocal`, and `SoundEventsCarry` on the
+  (`SuppressesLegacy`, `SuppressesLegacySpawn` at the six spawn senders, `SuppressesLegacyAnim`,
+  `SuppressesLegacyLocal`, and `SoundEventsCarry` on the
   bounce sound), `CosmeticRouted` and `ComputeModelTextSends` in
   `SERVERCOMMANDS_FuaThingModelData`,
   `GateOn`, the mover gate's stops, the reset count, map stamp and frame on
   `DestroyAllSectorMovers` and `SnapJoin`.
 - `features/net-replication/actorstate.cpp`: `SendDeathHealth` sends a dead non-player's health when
-  `SuppressesLegacy` stops the `KillThing` that carried it.
-- `features/decorate-blocks/blocks.cpp`: installs `SetFrameCallReader`, with a `[Doruk-Aksoy]` line.
+  `SuppressesLegacy` stops the `KillThing` that carried it, and `SendClientsideScript` sends
+  `A_ClientsideACSExecute`'s start where it stops the actor's existence, counting it with
+  `NoteClientsideScriptSent`.
+- `features/decorate-blocks/blocks.cpp`: installs `SetFrameCallReader`, with a `[Doruk-Aksoy]` line,
+  and calls `NoteUserVarWrite` after a block's assignment to a user variable.
 - `p_mobj.cpp`: spawns (`NoteCosmeticSpawn`, `NoteSpawnNetID`, `NoteCosmeticNetID`), blood, splatter
   and puffs, routed-cosmetic tests, `ClientEffect`, `MakesSmokeTrails` before `AActor::Tick`'s
   smoke, and `ForgetCosmetic` and `ForgetCarried` from `AActor::Destroy`.
@@ -582,8 +696,8 @@ Each site carries a `[Kaori-Chani]` line. Twenty-eight stock files call this hea
 - `g_shared/a_fastprojectile.cpp`: `FastProjectileEffect` in place of `AFastProjectile::Tick`'s
   `Effect` call, and `features/swept-missiles/sweptmove.cpp` the same in `EmulateQuietFastStep`,
   which runs the trail of each quiet step the sweep skips.
-- `p_acs.cpp`: script start, stop and change on an activator, the ACS spawn scope, and the
-  routed-cosmetic test.
+- `p_acs.cpp`: script start, stop and change on an activator, the ACS spawn scope, the
+  routed-cosmetic test, and `NoteUserVarWrite` in `SetUserVariable` and `fua_SetField`.
 - `p_setup.cpp`: `MapChanged`, `TakeSoundTable`, `ServerMapFrame` and map things.
 - `s_sound.cpp`: `BroadcastActorSound` (from `S_Sound` and `S_SoundMinMaxDist`),
   `SoundUnplayable`, `GhostSoundHandled`, `SendActorStopSound`, and on the client
@@ -601,7 +715,11 @@ Each site carries a `[Kaori-Chani]` line. Twenty-eight stock files call this hea
   `a_dsparil.cpp`, `a_rebels.cpp`, `thingdef_codeptr.cpp`: `ClientEffect` for an effect the clients
   draw, and `CosmeticRouted` where a legacy command would describe a routed copy; `p_things.cpp`
   also `MirrorRemovedByScript` as `P_RemoveThing`'s guard, and `thingdef_codeptr.cpp` `SoundTaken`
-  before `A_PlaySound`'s, `A_PlaySoundEx`'s and `A_StartSound`'s own loop `SoundActor`.
+  before `A_PlaySound`'s, `A_PlaySoundEx`'s and `A_StartSound`'s own loop `SoundActor`, and
+  `NoteUserVarWrite` in A_SetUserVar's four, and `NoteBranchCause` in `A_Jump`, `A_MonsterRefire`
+  and `DoJump`.
+- `p_enemy.cpp`, `g_doom/a_possessed.cpp`, `g_doom/a_spidermaster.cpp`, `g_strife/a_sentinel.cpp`:
+  `NoteBranchCause` before `A_Chase`'s melee and missile states and each refire's see state.
 - `netcommand.cpp`, `packetarchive.cpp`: legacy command and resend accounting.
 
 ## Tests

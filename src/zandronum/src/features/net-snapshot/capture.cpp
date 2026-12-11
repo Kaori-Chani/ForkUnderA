@@ -64,6 +64,11 @@
 #include "features/net-snapshot/computation/follow_compute.h"
 #include "features/net-snapshot/computation/flags_compute.h"
 #include "features/net-snapshot/computation/cosmetic_compute.h"
+#include "features/net-snapshot/computation/idcensus_compute.h"
+#include "features/net-snapshot/computation/uvcensus_compute.h"
+#include "features/net-snapshot/computation/tgtcensus_compute.h"
+#include "features/net-snapshot/computation/dirtycls_compute.h"
+#include "features/net-snapshot/computation/unwalk_compute.h"
 #include "features/net-snapshot/computation/missileprobe_compute.h"	// [Kaori-Chani] the turns
 #include "features/net-snapshot/computation/anim_compute.h"	// [Kaori-Chani] ComputeDeathEntry
 #include "features/actormaterials/actormaterials.h"	// MaterialName, for a props slot
@@ -660,20 +665,6 @@ static actionf_p g_cosClientMarks[countof(g_cosClientMarkNames)];
 // cleared, since the answer depends only on the class's states.
 static BYTE* g_classSpawns = NULL;
 
-// Kept short and certain: each changes only how the actor looks, sounds or
-// moves itself, or picks its next state.
-static const char* const g_cosSafeNames[] =
-{
-	"A_FadeOut", "A_FadeIn", "A_FadeTo", "A_SetScale", "A_SetTranslucent",
-	"A_SetAngle", "A_SetPitch", "A_Stop", "A_ScaleVelocity", "A_ChangeVelocity",
-	"A_SetGravity", "A_Gravity", "A_LowGravity", "A_NoGravity",
-	"A_PlaySound", "A_PlaySoundEx", "A_StopSound", "A_StopSoundEx",
-	"A_Jump", "A_JumpIf", "A_SetTics", "A_Weave", "A_SetUserVar", "A_SetUserVarFloat",
-	"A_SetFloorClip", "A_UnSetFloorClip", "A_HideThing", "A_UnHideThing",
-	"A_SetShadow", "A_ClearShadow",
-	"A_CheckFloor", "A_CheckCeiling", "A_CheckRange", "A_CheckSightOrRange",
-};
-
 // The spawner and ACS functions; the client needs them without the rest.
 static void snap_CosFindFuncs()
 {
@@ -722,9 +713,11 @@ static void snap_CosInit()
 		g_cosFlags = new BYTE[SNAP_MAXID];
 		g_cosWhy = new const char*[SNAP_MAXID];
 		g_cosWhat = new const char*[SNAP_MAXID];
-		for (unsigned int i = 0; i < countof(g_cosSafeNames); ++i)
+		unsigned int nSafe = 0;
+		const char* const* safeNames = ComputeCosSafeNames(nSafe);
+		for (unsigned int i = 0; i < nSafe; ++i)
 		{
-			AFuncDesc* pDesc = FindFunction(g_cosSafeNames[i]);
+			AFuncDesc* pDesc = FindFunction(safeNames[i]);
 			if (pDesc != NULL)
 				g_cosSafe.Push(pDesc->Function);
 		}
@@ -1335,6 +1328,12 @@ QWORD		g_ceTidRule[4], g_ceOrphaned = 0, g_ceAcsKept = 0;
 QWORD		g_ceAcsRouted = 0, g_ceAcsClientSide = 0;	// routed ACS spawns
 QWORD		g_ceJoins = 0, g_ceJoinAlive = 0, g_ceJoinWorst = 0;
 unsigned int* g_ceAgeByClass = NULL;	// scratch for the report
+// [Kaori-Chani] The cosmetic dress, per window: copy events, those off their class's material or
+// with uniforms, by class, FUA_EFFECT's apart; and A_ClientsideACSExecute's sends, by class.
+QWORD		g_ceDressSeen = 0, g_ceDressed = 0, g_ceDressMaterial = 0, g_ceDressUniforms = 0;
+QWORD		g_ceEffect = 0, g_ceEffectDressed = 0, g_csSends = 0;
+unsigned int* g_ceDressByClass = NULL;
+unsigned int* g_csSendByClass = NULL;
 // Layer 1, per map: networked map things clients could make, why the rest
 // could not, and what the listed ones cost the snapshot now.
 unsigned int	g_cmNetworked = 0, g_cmListed = 0, g_cmLive = 0, g_cmSolidOnly = 0;
@@ -1368,6 +1367,10 @@ void zx::netsnapshot::snap_CosCountersReset()
 	g_ceOrphaned = g_ceAcsKept = 0;
 	g_ceAcsRouted = g_ceAcsClientSide = 0;
 	g_ceJoins = g_ceJoinAlive = g_ceJoinWorst = 0;
+	g_ceDressSeen = g_ceDressed = g_ceDressMaterial = g_ceDressUniforms = 0;
+	g_ceEffect = g_ceEffectDressed = 0;
+	if (g_ceDressByClass != NULL)
+		memset(g_ceDressByClass, 0, SNAP_MAXID * sizeof(unsigned int));
 	g_cmTodayRecs = g_cmTodayBytes = 0;
 	g_cmSolidRecs = g_cmSolidBytes = 0;
 }
@@ -1853,8 +1856,42 @@ static void snap_CosBuildGeneric(const AActor* pActor, BYTE row, bool bActed, Sn
 	g_ceVelSmall += bSmall ? 1 : 0;
 }
 
+static int snap_ClassMaterial(const AActor * pDef);
+
+// [Kaori-Chani] A copy event's dress against its class's, counted by class, FUA_EFFECT's apart,
+// as its pooled copy holds neither a material nor uniforms.
+static void snap_CosNoteDress(const AActor* pActor)
+{
+	const AActor* pDef = GetDefaultByType(pActor->GetClass());
+	unsigned set = 0;
+	float values[SNAP_PROPS_UNIFORM_SLOTS][4];
+	const int dress = ComputeCosDress(pActor->fua_material, snap_ClassMaterial(pDef),
+		zx::actormaterials::ActorUniforms(pActor, set, values));
+	const bool bEffect = (pDef->fua_flags & FUAF_EFFECT) != 0;
+	++g_ceDressSeen;
+	g_ceEffect += bEffect ? 1 : 0;
+	if (dress == 0)
+		return;
+	++g_ceDressed;
+	g_ceDressMaterial += (dress & SNAPCOSD_MATERIAL) ? 1 : 0;
+	g_ceDressUniforms += (dress & SNAPCOSD_UNIFORMS) ? 1 : 0;
+	g_ceEffectDressed += bEffect ? 1 : 0;
+	const unsigned int id = pActor->GetClass()->getActorNetworkIndex();
+	if ((g_ceDressByClass != NULL) && (id < SNAP_MAXID))
+		++g_ceDressByClass[id];
+}
+
+void zx::netsnapshot::NoteClientsideScriptSent(const AActor* pActor)
+{
+	const unsigned int id = (pActor != NULL) ? pActor->GetClass()->getActorNetworkIndex() : 0;
+	++g_csSends;
+	if ((g_csSendByClass != NULL) && (id < SNAP_MAXID))
+		++g_csSendByClass[id];
+}
+
 static void snap_CosPushGeneric(const AActor* pActor, const SnapCosMark& mark, int tic, bool bActed)
 {
+	snap_CosNoteDress(pActor);	// [Kaori-Chani]
 	SnapCosEvent ev;
 	ev.x = pActor->x;
 	ev.y = pActor->y;
@@ -2154,7 +2191,7 @@ DEV_MODE_CCMD(fua_snap_cosmetics)
 	snap_CosEnsure();
 	FString filter = (argv.argc() > 1) ? argv[1] : "";
 	filter.ToLower();
-	unsigned int nRow[SNAPCOS_ROWS] = { 0 }, nShown = 0, nNoIndex = 0;
+	unsigned int nRow[SNAPCOS_ROWS] = { 0 }, nShown = 0, nNoIndex = 0, nEffect = 0, nMaterial = 0;
 	for (unsigned int i = 0; i < PClass::m_Types.Size(); ++i)
 	{
 		const PClass* pType = PClass::m_Types[i];
@@ -2168,6 +2205,22 @@ DEV_MODE_CCMD(fua_snap_cosmetics)
 		}
 		const BYTE row = snap_CosRow(id);
 		++nRow[row];
+		// [Kaori-Chani] The dress columns: FUA_EFFECT, a class material, and this window's dressed
+		// copies and A_ClientsideACSExecute sends.
+		const AActor* pDef = GetDefaultByType(pType);
+		const bool bEffect = (pDef->fua_flags & FUAF_EFFECT) != 0;
+		const bool bMaterial = snap_ClassMaterial(pDef) != 0;
+		nEffect += bEffect ? 1 : 0;
+		nMaterial += bMaterial ? 1 : 0;
+		FString dress;
+		if (bEffect)
+			dress += ", FUA_EFFECT";
+		if (bMaterial)
+			dress += ", class material";
+		if ((g_ceDressByClass != NULL) && (g_ceDressByClass[id] > 0))
+			dress.AppendFormat(", %u dressed", g_ceDressByClass[id]);
+		if ((g_csSendByClass != NULL) && (g_csSendByClass[id] > 0))
+			dress.AppendFormat(", %u script sends", g_csSendByClass[id]);
 
 		FString name = pType->TypeName.GetChars();
 		name.ToLower();
@@ -2176,14 +2229,17 @@ DEV_MODE_CCMD(fua_snap_cosmetics)
 			continue;
 		++nShown;
 		const BYTE fl = g_cosFlags[id];
-		Printf("  %s: row %u (%s)%s%s%s%s, %s %s\n", pType->TypeName.GetChars(), (unsigned int)row, g_cosRowNames[row],
+		Printf("  %s: row %u (%s)%s%s%s%s%s, %s %s\n", pType->TypeName.GetChars(),
+			(unsigned int)row, g_cosRowNames[row],
 			(fl & SNAPCOSF_CLIENTSIDE) ? ", +CLIENTSIDEONLY" : "", (fl & SNAPCOSF_NONETID) ? ", +NONETID" : "",
 			(fl & SNAPCOSF_MISSILE) ? ", relaxed missile" : "", (fl & SNAPCOSF_ACSNAMED) ? ", ACS-named" : "",
+			dress.GetChars(),
 			(g_cosWhy[id] != NULL) ? g_cosWhy[id] : "?", (g_cosWhat[id] != NULL) ? g_cosWhat[id] : "");
 	}
 	Printf("fua_snap_cosmetics: %u no server copy, %u server copy kept, %u inert, %u plain copy, %u networked,"
-		" %u without a network index; %u listed\n", nRow[SNAPCOS_ROW_GONE], nRow[SNAPCOS_ROW_KEPT],
-		nRow[SNAPCOS_ROW_INERT], nRow[SNAPCOS_ROW_PLAIN], nRow[SNAPCOS_ROW_NONE], nNoIndex, nShown);
+		" %u without a network index; %u FUA_EFFECT, %u with a class material; %u listed\n",
+		nRow[SNAPCOS_ROW_GONE], nRow[SNAPCOS_ROW_KEPT], nRow[SNAPCOS_ROW_INERT],
+		nRow[SNAPCOS_ROW_PLAIN], nRow[SNAPCOS_ROW_NONE], nNoIndex, nEffect, nMaterial, nShown);
 }
 
 // Pump phase timing, on the tic base's monotonic source.
@@ -2443,19 +2499,26 @@ FState * zx::netsnapshot::WalkChain(FState * pFrom, int ticsRemaining, int elaps
 // state now: derivable only when the walk lands exactly there by a route the
 // client reproduces, with no random, scaled, held or capped step.
 int zx::netsnapshot::AppearDerivable(WORD classId, WORD wasQState, BYTE wasQTics,
-	int elapsedTics, WORD curQState)
+	int elapsedTics, WORD curQState, int * pReason)
 {
+	// [Kaori-Chani] Each exit names its reason for the unwalkable census.
+	int reasonSink = SNAPUW_NONE;
+	int & reason = (pReason != NULL) ? *pReason : reasonSink;
+	reason = SNAPUW_STATE;
 	if ((wasQState == SNAP_STATE_UNKNOWN) || (curQState == SNAP_STATE_UNKNOWN))
 		return SNAP_APPEAR_UNWALKABLE;
 
 	// 255 is "unknown or infinite" - the phase the walk would start from is
 	// exactly what is missing, so there is nothing to walk.
+	reason = SNAPUW_PHASE;
 	if (wasQTics == 255)
 		return SNAP_APPEAR_UNWALKABLE;
 
+	reason = (elapsedTics <= 0) ? SNAPUW_NOBASE : SNAPUW_LATE;
 	if ((elapsedTics <= 0) || (elapsedTics > SNAP_APPEAR_MAX_TICS))
 		return SNAP_APPEAR_UNWALKABLE;
 
+	reason = SNAPUW_STATE;
 	const PClass * const pType = NETWORK_GetClassFromIdentification(classId);
 	if (pType == NULL)
 		return SNAP_APPEAR_UNWALKABLE;
@@ -2466,11 +2529,15 @@ int zx::netsnapshot::AppearDerivable(WORD classId, WORD wasQState, BYTE wasQTics
 
 	int flags = 0;
 	FState * const pLand = WalkChain(pFrom, (int)wasQTics, elapsedTics, &flags);
+	reason = ComputeUnwalkWalkReason(pLand != NULL, (flags & SNAP_WALK_RNG) != 0,
+		(flags & SNAP_WALK_SCALED) != 0, (flags & SNAP_WALK_HELD) != 0,
+		(flags & SNAP_WALK_CAPPED) != 0);
 	if ((pLand == NULL) || (flags != 0))
 		return SNAP_APPEAR_UNWALKABLE;
 
-	return (QStateForState(pType, pLand) == curQState)
-		? SNAP_APPEAR_DERIVABLE : SNAP_APPEAR_DIVERGED;
+	const bool bThere = (QStateForState(pType, pLand) == curQState);
+	reason = bThere ? SNAPUW_NONE : SNAPUW_DIVERGED;
+	return bThere ? SNAP_APPEAR_DERIVABLE : SNAP_APPEAR_DIVERGED;
 }
 
 // This tic's psprite state per player slot, captured once for every client.
@@ -2973,7 +3040,300 @@ unsigned int* g_popSettledByClass = NULL;
 unsigned int  g_popTotal = 0;
 unsigned int  g_popSettledTotal = 0;
 unsigned int  g_enterClassTotal = 0;
+SnapIdTally* g_idCensusByClass = NULL;	// [Kaori-Chani] the id census's window, by class
+SnapUserVarTally* g_uvCensusByClass = NULL;	// [Kaori-Chani] the user-variable census's window
+SnapTargetTally* g_tgtCensusByClass = NULL;	// [Kaori-Chani] the monster target census's window
+SnapBranchTally* g_brCensusByClass = NULL;	// [Kaori-Chani] the branch census's window
+SnapBranchArrival g_brArrival = {};	// [Kaori-Chani] and its branches' arrival at clients
+SnapDirtyClassTally* g_dcCensusByClass = NULL;	// [Kaori-Chani] the dirty census's window
+SnapUnwalkTally* g_uwCensusByClass = NULL;	// [Kaori-Chani] the unwalkable census's window
 }} // namespace zx::netsnapshot
+
+// [Kaori-Chani] The id census: by id, its flags and the actor holding it, beside the class tally
+// above, which report.cpp prints and snap_IdCensusWindowEnd resets.
+static BYTE* g_idCensusFlags = NULL;
+static const void** g_idCensusOwner = NULL;
+
+// [Kaori-Chani] An actor's flags and its class's tally, its flags cleared when the id has passed to
+// another actor; NULL for an actor without an id.
+static SnapIdTally* snap_IdCensusSlot(const AActor* pActor, BYTE*& pFlags)
+{
+	if ((g_idCensusFlags == NULL) || (pActor == NULL) || (pActor->NetID == 0)
+		|| ((unsigned int)pActor->NetID >= SNAP_MAXID))
+		return NULL;
+	const unsigned int classId = pActor->GetClass()->getActorNetworkIndex();
+	if (classId >= SNAP_MAXID)
+		return NULL;
+	if (g_idCensusOwner[pActor->NetID] != pActor)
+	{
+		g_idCensusOwner[pActor->NetID] = pActor;
+		g_idCensusFlags[pActor->NetID] = 0;
+	}
+	pFlags = &g_idCensusFlags[pActor->NetID];
+	return &g_idCensusByClass[classId];
+}
+
+// [Kaori-Chani] The capture took an actor with an id.
+static void snap_IdCensusCaptured(const AActor* pActor)
+{
+	BYTE* pFlags = NULL;
+	SnapIdTally* pTally = snap_IdCensusSlot(pActor, pFlags);
+	if (pTally != NULL)
+		*pFlags = ComputeIdCaptured(*pFlags, *pTally);
+}
+
+bool zx::netsnapshot::SuppressesLegacySpawn(const AActor* pActor, bool bOneClient)
+{
+	const bool suppressed = SuppressesLegacy(pActor, SNAPLEGACY_EXISTENCE);
+	// [Kaori-Chani] A server-side-only actor is no ask, as legacy sends it to nobody.
+	if ((pActor != NULL) && ((pActor->NetworkFlags & NETFL_SERVERSIDEONLY) == 0))
+	{
+		BYTE* pFlags = NULL;
+		SnapIdTally* pTally = snap_IdCensusSlot(pActor, pFlags);
+		if (pTally != NULL)
+			*pFlags = ComputeIdAsked(*pFlags, suppressed, bOneClient, *pTally);
+	}
+	return suppressed;
+}
+
+void zx::netsnapshot::snap_IdCensusWindowEnd()
+{
+	if (g_idCensusFlags == NULL)
+		return;
+	for (unsigned int id = 0; id < SNAP_MAXID; ++id)
+		g_idCensusFlags[id] = ComputeIdWindowEnd(g_idCensusFlags[id]);
+	memset(g_idCensusByClass, 0, SNAP_MAXID * sizeof(SnapIdTally));
+}
+
+// [Kaori-Chani] The user-variable census: by class, where its state parameters read a user
+// variable (SNAPUV_READS_ plus one, 0 not yet found), and the actors written this tic.
+static BYTE* g_uvReads = NULL;
+static TMap<const PClass*, bool> g_uvReadOwners;
+static bool g_uvReadOwnersBuilt = false;
+static TMap<const AActor*, BYTE> g_uvTicMarks;
+static int g_uvTic = -1;
+
+// [Kaori-Chani] How many parameters an action takes, 0 for one with none or no DECORATE name.
+static unsigned int snap_ActionArgCount(actionf_p func)
+{
+	const char* pName = FindFunctionName(func);
+	const PSymbolActionFunction* pAfd = (pName != NULL) ? FindGlobalActionFunction(pName) : NULL;
+	return (pAfd != NULL) ? pAfd->Arguments.Len() : 0;
+}
+
+// [Kaori-Chani] Whether a state a mirror runs passes a user variable's value to its action, or in a
+// { } block to a call a mirror runs.
+static bool snap_StateReadsUserVar(const FState* pState)
+{
+	if ((pState == NULL) || (pState->ActionFunc == NULL) || (pState->ParameterIndex == 0))
+		return false;
+	if (snap_FrameCalls(pState) > 0)
+	{
+		for (int i = 0; i < snap_FrameCalls(pState); ++i)
+		{
+			const FState call = g_frameCalls.call(pState, i);
+			if (zx::netsnapshot::IsSpawnerState(&call) && snap_StateReadsUserVar(&call))
+				return true;
+		}
+		return false;
+	}
+	const unsigned int first = pState->ParameterIndex - 1;
+	const unsigned int count = snap_ActionArgCount(pState->ActionFunc);
+	for (unsigned int i = 0; i < count; ++i)
+		if (StateParams.ReadsUserVar(first + i))
+			return true;
+	return false;
+}
+
+// [Kaori-Chani] Where a class's state parameters read a user variable, in its own states and
+// those it inherits, as ClassSpawns looks: SNAPUV_READS_.
+static int snap_ClassUserVarReads(const PClass* pType)
+{
+	if (g_uvReadOwnersBuilt == false)
+	{
+		for (unsigned int i = 0; i < StateParams.Size(); ++i)
+			if (StateParams.ReadsUserVar(i) && (StateParams.GetOwner(i) != NULL))
+				g_uvReadOwners[StateParams.GetOwner(i)] = true;
+		g_uvReadOwnersBuilt = true;
+	}
+	int reads = SNAPUV_READS_NONE;
+	for (const PClass* p = pType; (p != NULL) && (p != RUNTIME_CLASS(AActor)); p = p->ParentClass)
+	{
+		if (g_uvReadOwners.CheckKey(p) == NULL)
+			continue;
+		reads = SNAPUV_READS_ELSEWHERE;
+		for (int s = 0; (p->ActorInfo != NULL) && (s < p->ActorInfo->NumOwnedStates); ++s)
+		{
+			const FState* pState = &p->ActorInfo->OwnedStates[s];
+			if (zx::netsnapshot::IsSpawnerState(pState) && snap_StateReadsUserVar(pState))
+				return SNAPUV_READS_SPAWNER;
+		}
+	}
+	return reads;
+}
+
+int zx::netsnapshot::snap_UserVarReads(unsigned int classId)
+{
+	if ((g_uvReads == NULL) || (classId >= SNAP_MAXID))
+		return SNAPUV_READS_NONE;
+	if (g_uvReads[classId] == 0)
+	{
+		const PClass* pType = NETWORK_GetClassFromIdentification((unsigned short)classId);
+		const int reads = (pType != NULL) ? snap_ClassUserVarReads(pType) : SNAPUV_READS_NONE;
+		g_uvReads[classId] = (BYTE)(reads + 1);
+	}
+	return g_uvReads[classId] - 1;
+}
+
+void zx::netsnapshot::NoteUserVarWrite(const AActor* pActor, int source, bool isFloat,
+	double before, double after)
+{
+	if ((g_uvCensusByClass == NULL) || (pActor == NULL) || (NETWORK_GetState() != NETSTATE_SERVER))
+		return;
+	const unsigned int classId = pActor->GetClass()->getActorNetworkIndex();
+	if (classId >= SNAP_MAXID)
+		return;
+	if (g_uvTic != level.time)
+	{
+		g_uvTicMarks.Clear();
+		g_uvTic = level.time;
+	}
+	const BYTE* pMarks = g_uvTicMarks.CheckKey(pActor);
+	const BYTE marks = ComputeUserVarNote((pMarks != NULL) ? *pMarks : 0, source,
+		ComputeUserVarShape(isFloat, before, after), g_uvCensusByClass[classId]);
+	g_uvTicMarks[pActor] = marks;
+}
+
+void zx::netsnapshot::snap_UserVarWindowEnd()
+{
+	if (g_uvCensusByClass != NULL)
+		memset(g_uvCensusByClass, 0, SNAP_MAXID * sizeof(SnapUserVarTally));
+	g_uvTicMarks.Clear();
+	g_uvTic = -1;
+}
+
+// [Kaori-Chani] The monster target census: by id, the actor last captured with it and its target.
+static const AActor** g_tgtOwner = NULL;
+static const AActor** g_tgtPrev = NULL;
+
+// [Kaori-Chani] A live monster's capture, its target against the one it held at its last.
+static void snap_NoteMonsterTarget(AActor* pActor)
+{
+	if ((g_tgtPrev == NULL) || ((unsigned int)pActor->NetID >= SNAP_MAXID))
+		return;
+	const unsigned int classId = pActor->GetClass()->getActorNetworkIndex();
+	if (classId >= SNAP_MAXID)
+		return;
+	const unsigned int id = pActor->NetID;
+	const AActor* pTarget = pActor->target;
+	const int change = ComputeTargetChange(g_tgtOwner[id] == pActor, g_tgtPrev[id] != NULL,
+		pTarget != NULL, g_tgtPrev[id] == pTarget);
+	ComputeTargetNote(g_tgtCensusByClass[classId], change, pTarget != NULL);
+	g_tgtOwner[id] = pActor;
+	g_tgtPrev[id] = pTarget;
+}
+
+void zx::netsnapshot::snap_TargetWindowEnd()
+{
+	if (g_tgtCensusByClass != NULL)
+		memset(g_tgtCensusByClass, 0, SNAP_MAXID * sizeof(SnapTargetTally));
+}
+
+// [Kaori-Chani] The branch census by id: the causes gathered since its last capture, the actor on
+// it, its latest branch's tic and cause, and each client's unsent branches, a bit an id.
+static BYTE* g_brCauseBits = NULL;
+static const AActor** g_brOwner = NULL;
+static int* g_brTic = NULL;
+static BYTE* g_brCauseOf = NULL;
+static BYTE* g_brPending = NULL;
+
+// [Kaori-Chani] The bytes of one client's unsent branches.
+#define SNAP_BRPEND_BYTES	((SNAP_MAXID + 7) / 8)
+
+void zx::netsnapshot::NoteBranchCause(const AActor* pActor, int bit)
+{
+	if ((g_brCauseBits == NULL) || (pActor == NULL) || (NETWORK_GetState() != NETSTATE_SERVER)
+		|| (pActor->NetID == 0) || ((unsigned int)pActor->NetID >= SNAP_MAXID))
+		return;
+	g_brCauseBits[pActor->NetID] |= (BYTE)bit;
+}
+
+// [Kaori-Chani] After snap_NoteBranch, a branch's cause tallied by class and stamped for the
+// clients' arrival, the id's gathered causes cleared either way.
+static void snap_NoteBranchCause(AActor* pActor)
+{
+	if ((g_brCauseBits == NULL) || (pActor->NetID == 0)
+		|| ((unsigned int)pActor->NetID >= SNAP_MAXID))
+		return;
+	const unsigned int id = pActor->NetID;
+	if (g_brOwner[id] != pActor)
+	{
+		// [Kaori-Chani] A new actor on the id owes no client its predecessor's branch.
+		g_brOwner[id] = pActor;
+		for (unsigned int c = 0; c < MAXPLAYERS; ++c)
+			g_brPending[c * SNAP_BRPEND_BYTES + (id >> 3)] &= (BYTE)~(1 << (id & 7));
+	}
+	const BYTE bits = g_brCauseBits[id];
+	g_brCauseBits[id] = 0;
+	if (BranchedThisTic(id) == false)
+		return;
+	const int cause = ComputeBranchCause(bits);
+	const unsigned int classId = pActor->GetClass()->getActorNetworkIndex();
+	if (classId < SNAP_MAXID)
+		++g_brCensusByClass[classId].byCause[cause];
+	g_brTic[id] = gametic;
+	g_brCauseOf[id] = (BYTE)cause;
+}
+
+void zx::netsnapshot::NoteBranchPending(unsigned int client, unsigned int id)
+{
+	if ((g_brPending == NULL) || (client >= MAXPLAYERS) || (id >= SNAP_MAXID))
+		return;
+	BYTE* const p = g_brPending + client * SNAP_BRPEND_BYTES + (id >> 3);
+	const BYTE bit = (BYTE)(1 << (id & 7));
+	// [Kaori-Chani] A branch still unsent when the next comes is replaced, its lateness lost.
+	if (*p & bit)
+		++g_brArrival.superseded;
+	*p |= bit;
+}
+
+void zx::netsnapshot::NoteBranchSent(unsigned int client, unsigned int id)
+{
+	if ((g_brPending == NULL) || (client >= MAXPLAYERS) || (id >= SNAP_MAXID))
+		return;
+	BYTE* const p = g_brPending + client * SNAP_BRPEND_BYTES + (id >> 3);
+	const BYTE bit = (BYTE)(1 << (id & 7));
+	if ((*p & bit) == 0)
+		return;
+	*p &= (BYTE)~bit;
+	ComputeBranchArrive(g_brArrival, g_brCauseOf[id], ComputeBranchLateTics(g_brTic[id], gametic,
+		(unsigned int)players[client].ulPing, TICRATE));
+}
+
+void zx::netsnapshot::ForgetBranchClient(unsigned int client)
+{
+	if ((g_brPending != NULL) && (client < MAXPLAYERS))
+		memset(g_brPending + client * SNAP_BRPEND_BYTES, 0, SNAP_BRPEND_BYTES);
+}
+
+void zx::netsnapshot::snap_BranchWindowEnd()
+{
+	if (g_brCensusByClass != NULL)
+		memset(g_brCensusByClass, 0, SNAP_MAXID * sizeof(SnapBranchTally));
+	memset(&g_brArrival, 0, sizeof(g_brArrival));
+}
+
+void zx::netsnapshot::NoteAppearDecision(WORD classId, int reason)
+{
+	if (g_uwCensusByClass != NULL)
+		ComputeUnwalkNote(g_uwCensusByClass[classId], reason);
+}
+
+void zx::netsnapshot::snap_UnwalkWindowEnd()
+{
+	if (g_uwCensusByClass != NULL)
+		memset(g_uwCensusByClass, 0, SNAP_MAXID * sizeof(SnapUnwalkTally));
+}
 
 static TArray<SnapEntityState> g_capture;
 static TArray<BYTE> g_capturePriority;		// parallel to g_capture, server-only
@@ -2987,6 +3347,9 @@ namespace zx { namespace netsnapshot {
 SnapStats g_stats;
 }} // namespace zx::netsnapshot
 
+// [Kaori-Chani] The dirty census by class names its groups in the order below.
+static_assert(SNAPDC_GROUPS == SNAP_GROUP_COUNT, "dirtycls_compute.h's groups are the snapshot's");
+
 // Attributes a dirty record's mask to its groups (not an enter's: all).
 static void snap_TallyGroups(WORD mask, const SnapEntityState& st)
 {
@@ -2995,14 +3358,27 @@ static void snap_TallyGroups(WORD mask, const SnapEntityState& st)
 		SNAPGRP_POS, SNAPGRP_POSZ, SNAPGRP_ANG, SNAPGRP_VELMISC, SNAPGRP_APPEAR, SNAPGRP_RENDER,
 		SNAPGRP_HEALTH, SNAPGRP_TID, SNAPGRP_FLAGS, SNAPGRP_SIZE, SNAPGRP_FLOORCLIP
 	};
+	unsigned int grpBytes[SNAP_GROUP_COUNT] = {};
+	unsigned int grpMask = 0;
 	for (unsigned int g = 0; g < SNAP_GROUP_COUNT; ++g)
 	{
 		if (mask & bits[g])
 		{
+			grpBytes[g] = GroupBytesFor(ServerMapFrame(), bits[g], st);
+			grpMask |= 1u << g;
 			++g_stats.grpRecs[g];
-			g_stats.grpBytes[g] += GroupBytesFor(ServerMapFrame(), bits[g], st);
+			g_stats.grpBytes[g] += grpBytes[g];
 		}
 	}
+	// [Kaori-Chani] And the dirty census by class, by the class the capture took.
+	if (g_dcCensusByClass != NULL)
+		ComputeDirtyClassNote(g_dcCensusByClass[st.classId], grpMask, grpBytes);
+}
+
+void zx::netsnapshot::snap_DirtyClassWindowEnd()
+{
+	if (g_dcCensusByClass != NULL)
+		memset(g_dcCensusByClass, 0, SNAP_MAXID * sizeof(SnapDirtyClassTally));
 }
 
 static int g_lastCaptureTic = -1;
@@ -3194,6 +3570,42 @@ static void snap_Init()
 	memset(g_popByClass, 0, SNAP_MAXID * sizeof(unsigned int));
 	g_popSettledByClass = new unsigned int[SNAP_MAXID];
 	memset(g_popSettledByClass, 0, SNAP_MAXID * sizeof(unsigned int));
+	g_idCensusFlags = new BYTE[SNAP_MAXID];
+	memset(g_idCensusFlags, 0, SNAP_MAXID);
+	g_idCensusOwner = new const void*[SNAP_MAXID];
+	memset(g_idCensusOwner, 0, SNAP_MAXID * sizeof(const void*));
+	g_idCensusByClass = new SnapIdTally[SNAP_MAXID];
+	memset(g_idCensusByClass, 0, SNAP_MAXID * sizeof(SnapIdTally));
+	g_uvReads = new BYTE[SNAP_MAXID];
+	memset(g_uvReads, 0, SNAP_MAXID);
+	g_uvCensusByClass = new SnapUserVarTally[SNAP_MAXID];
+	memset(g_uvCensusByClass, 0, SNAP_MAXID * sizeof(SnapUserVarTally));
+	g_ceDressByClass = new unsigned int[SNAP_MAXID];
+	memset(g_ceDressByClass, 0, SNAP_MAXID * sizeof(unsigned int));
+	g_csSendByClass = new unsigned int[SNAP_MAXID];
+	memset(g_csSendByClass, 0, SNAP_MAXID * sizeof(unsigned int));
+	g_tgtOwner = new const AActor*[SNAP_MAXID];
+	memset(g_tgtOwner, 0, SNAP_MAXID * sizeof(const AActor*));
+	g_tgtPrev = new const AActor*[SNAP_MAXID];
+	memset(g_tgtPrev, 0, SNAP_MAXID * sizeof(const AActor*));
+	g_tgtCensusByClass = new SnapTargetTally[SNAP_MAXID];
+	memset(g_tgtCensusByClass, 0, SNAP_MAXID * sizeof(SnapTargetTally));
+	g_brCauseBits = new BYTE[SNAP_MAXID];
+	memset(g_brCauseBits, 0, SNAP_MAXID);
+	g_brOwner = new const AActor*[SNAP_MAXID];
+	memset(g_brOwner, 0, SNAP_MAXID * sizeof(const AActor*));
+	g_brTic = new int[SNAP_MAXID];
+	memset(g_brTic, 0, SNAP_MAXID * sizeof(int));
+	g_brCauseOf = new BYTE[SNAP_MAXID];
+	memset(g_brCauseOf, 0, SNAP_MAXID);
+	g_brPending = new BYTE[MAXPLAYERS * SNAP_BRPEND_BYTES];
+	memset(g_brPending, 0, MAXPLAYERS * SNAP_BRPEND_BYTES);
+	g_brCensusByClass = new SnapBranchTally[SNAP_MAXID];
+	memset(g_brCensusByClass, 0, SNAP_MAXID * sizeof(SnapBranchTally));
+	g_dcCensusByClass = new SnapDirtyClassTally[SNAP_MAXID];
+	memset(g_dcCensusByClass, 0, SNAP_MAXID * sizeof(SnapDirtyClassTally));
+	g_uwCensusByClass = new SnapUnwalkTally[SNAP_MAXID];
+	memset(g_uwCensusByClass, 0, SNAP_MAXID * sizeof(SnapUnwalkTally));
 	memset(g_prevPresent, 0, SNAP_MAXID);
 	memset(g_curPresent, 0, SNAP_MAXID);
 	memset(g_idleTics, 0, SNAP_MAXID * sizeof(WORD));
@@ -3955,8 +4367,9 @@ DEV_MODE_CCMD(fua_snap_propclasses)
 		const AActor * pActor = g_ActorNetIDList.findPointerByID(g_propSlots[i].netID);
 		seen[nSeen].classId = (pActor != NULL)
 			? (unsigned short)pActor->GetClass()->getActorNetworkIndex() : 0;
-		seen[nSeen].flags = (unsigned short)(g_propSlots[i].props.flags
-			| (g_propSlots[i].props.flags2 << 8));
+		seen[nSeen].flags = (unsigned int)g_propSlots[i].props.flags
+			| ((unsigned int)g_propSlots[i].props.flags2 << 8)
+			| ((unsigned int)g_propSlots[i].props.flags3 << 16);
 		if (pActor == NULL)
 			++nGone;
 		++nSeen;
@@ -4013,6 +4426,191 @@ DEV_MODE_CCMD(fua_snap_propclasses)
 	}
 	g_propSendsByClass.Clear();
 	g_propSendsSince = gametic;
+}
+
+// [Kaori-Chani] The id census's classes over this report window, most never first, each with its
+// ids captured, those legacy's spawn senders asked about, and those never asked.
+DEV_MODE_CCMD(fua_snap_idcensus)
+{
+	if (NETWORK_GetState() != NETSTATE_SERVER)
+	{
+		Printf("fua_snap_idcensus is only available on a server.\n");
+		return;
+	}
+	if (g_idCensusByClass == NULL)
+		return;
+	const FString filter = (argv.argc() > 1) ? argv[1] : "";
+	static unsigned int s_order[SNAP_MAXID];
+	unsigned int n = 0, listed = 0;
+	ComputeIdCensusTop(g_idCensusByClass, SNAP_MAXID, s_order, SNAP_MAXID, n);
+	for (unsigned int k = 0; k < n; ++k)
+	{
+		const SnapIdTally & t = g_idCensusByClass[s_order[k]];
+		const FString name = snap_PropClassName((unsigned short)s_order[k]);
+		if (filter.IsNotEmpty() && (strstr(name.GetChars(), filter.GetChars()) == NULL))
+			continue;
+		Printf("  %-26s %5u captured %5u legacy would send (%u suppressed, %u to a joiner)"
+			" %5u never\n",
+			name.GetChars(), t.captured, t.asked, t.suppressed, t.joiner, t.never);
+		++listed;
+	}
+	Printf("fua_snap_idcensus: %u classes listed, over this report window\n", listed);
+}
+
+// [Kaori-Chani] The user-variable census's classes over this report window, most actor-tics
+// changed first, with their writes by source and shape and where their parameters read one.
+DEV_MODE_CCMD(fua_snap_uservars)
+{
+	if (NETWORK_GetState() != NETSTATE_SERVER)
+	{
+		Printf("fua_snap_uservars is only available on a server.\n");
+		return;
+	}
+	if (g_uvCensusByClass == NULL)
+		return;
+	static const char* const s_reads[] = { "no reads", "reads elsewhere", "spawner reads" };
+	const FString filter = (argv.argc() > 1) ? argv[1] : "";
+	static unsigned int s_order[SNAP_MAXID];
+	unsigned int n = 0, listed = 0;
+	ComputeUserVarTop(g_uvCensusByClass, SNAP_MAXID, s_order, SNAP_MAXID, n);
+	for (unsigned int k = 0; k < n; ++k)
+	{
+		const unsigned int c = s_order[k];
+		const SnapUserVarTally & t = g_uvCensusByClass[c];
+		const FString name = snap_PropClassName((unsigned short)c);
+		if (filter.IsNotEmpty() && (strstr(name.GetChars(), filter.GetChars()) == NULL))
+			continue;
+		FString sources;
+		for (int s = 0; s < SNAPUV_SOURCES; ++s)
+			sources.AppendFormat("%s %u (%u/%u)", (s == SNAPUV_ACTION) ? "action"
+				: (s == SNAPUV_ACS) ? ", ACS" : ", block", ComputeUserVarCount(t, s, -1),
+				ComputeUserVarCount(t, s, SNAPUV_STEP), ComputeUserVarCount(t, s, SNAPUV_JUMP));
+		Printf("  %-26s %6u writes in %u actor-tics, changed in %u of %u captured | %s"
+			" (steps/jumps) | %s\n", name.GetChars(), ComputeUserVarCount(t, -1, -1), t.wroteTics,
+			t.changedTics, g_popByClass[c], sources.GetChars(), s_reads[snap_UserVarReads(c)]);
+		++listed;
+	}
+	Printf("fua_snap_uservars: %u classes listed, over this report window\n", listed);
+}
+
+// [Kaori-Chani] The monster target census's classes over this report window, most switches first.
+DEV_MODE_CCMD(fua_snap_targets)
+{
+	if (NETWORK_GetState() != NETSTATE_SERVER)
+	{
+		Printf("fua_snap_targets is only available on a server.\n");
+		return;
+	}
+	if (g_tgtCensusByClass == NULL)
+		return;
+	const FString filter = (argv.argc() > 1) ? argv[1] : "";
+	static unsigned int s_order[SNAP_MAXID];
+	unsigned int n = 0, listed = 0;
+	ComputeTargetTop(g_tgtCensusByClass, SNAP_MAXID, s_order, SNAP_MAXID, n);
+	for (unsigned int k = 0; k < n; ++k)
+	{
+		const SnapTargetTally & t = g_tgtCensusByClass[s_order[k]];
+		const FString name = snap_PropClassName((unsigned short)s_order[k]);
+		if (filter.IsNotEmpty() && (strstr(name.GetChars(), filter.GetChars()) == NULL))
+			continue;
+		Printf("  %-26s %6u actor-tics, %u hunting, %u acquired, %u lost, %u switched"
+			" (%.3f a hunting actor-tic)\n", name.GetChars(), t.tics, t.hunting, t.acquired,
+			t.lost, t.switched, (t.hunting > 0) ? (double)t.switched / (double)t.hunting : 0.0);
+		++listed;
+	}
+	Printf("fua_snap_targets: %u classes listed, over this report window\n", listed);
+}
+
+// [Kaori-Chani] The branch census's classes over this report window, most branches first.
+DEV_MODE_CCMD(fua_snap_branches)
+{
+	if (NETWORK_GetState() != NETSTATE_SERVER)
+	{
+		Printf("fua_snap_branches is only available on a server.\n");
+		return;
+	}
+	if (g_brCensusByClass == NULL)
+		return;
+	const FString filter = (argv.argc() > 1) ? argv[1] : "";
+	static unsigned int s_order[SNAP_MAXID];
+	unsigned int n = 0, listed = 0;
+	ComputeBranchTop(g_brCensusByClass, SNAP_MAXID, s_order, SNAP_MAXID, n);
+	for (unsigned int k = 0; k < n; ++k)
+	{
+		const SnapBranchTally & t = g_brCensusByClass[s_order[k]];
+		const FString name = snap_PropClassName((unsigned short)s_order[k]);
+		if (filter.IsNotEmpty() && (strstr(name.GetChars(), filter.GetChars()) == NULL))
+			continue;
+		Printf("  %-26s %6u branches: %u A_Jump, %u refire, %u chase, %u other jump, %u other\n",
+			name.GetChars(), ComputeBranchTotal(t), t.byCause[SNAPBRC_AJUMP],
+			t.byCause[SNAPBRC_REFIRE], t.byCause[SNAPBRC_CHASE], t.byCause[SNAPBRC_JUMP],
+			t.byCause[SNAPBRC_OTHER]);
+		++listed;
+	}
+	Printf("fua_snap_branches: %u classes listed, over this report window\n", listed);
+}
+
+// [Kaori-Chani] The dirty census's classes over this report window, most bytes first.
+DEV_MODE_CCMD(fua_snap_dirtyclasses)
+{
+	if (NETWORK_GetState() != NETSTATE_SERVER)
+	{
+		Printf("fua_snap_dirtyclasses is only available on a server.\n");
+		return;
+	}
+	if (g_dcCensusByClass == NULL)
+		return;
+	const FString filter = (argv.argc() > 1) ? argv[1] : "";
+	static unsigned int s_order[SNAP_MAXID];
+	unsigned int n = 0, listed = 0;
+	ComputeDirtyClassTop(g_dcCensusByClass, SNAP_MAXID, s_order, SNAP_MAXID, n);
+	for (unsigned int k = 0; k < n; ++k)
+	{
+		const SnapDirtyClassTally & t = g_dcCensusByClass[s_order[k]];
+		const FString name = snap_PropClassName((unsigned short)s_order[k]);
+		if (filter.IsNotEmpty() && (strstr(name.GetChars(), filter.GetChars()) == NULL))
+			continue;
+		FString groups;
+		for (int g = 0; g < SNAPDC_GROUPS; ++g)
+			if (t.grpRecs[g] > 0)
+				groups.AppendFormat(", %s %u (%u B)", ComputeDirtyGroupName(g), t.grpRecs[g],
+					t.grpBytes[g]);
+		Printf("  %-26s %6u dirty records, %u B%s\n", name.GetChars(), t.records, t.bytes,
+			groups.GetChars());
+		++listed;
+	}
+	Printf("fua_snap_dirtyclasses: %u classes listed, over this report window\n", listed);
+}
+
+// [Kaori-Chani] The unwalkable census's classes over this report window, most underivable first.
+DEV_MODE_CCMD(fua_snap_unwalkable)
+{
+	if (NETWORK_GetState() != NETSTATE_SERVER)
+	{
+		Printf("fua_snap_unwalkable is only available on a server.\n");
+		return;
+	}
+	if (g_uwCensusByClass == NULL)
+		return;
+	const FString filter = (argv.argc() > 1) ? argv[1] : "";
+	static unsigned int s_order[SNAP_MAXID];
+	unsigned int n = 0, listed = 0;
+	ComputeUnwalkTop(g_uwCensusByClass, SNAP_MAXID, s_order, SNAP_MAXID, n);
+	for (unsigned int k = 0; k < n; ++k)
+	{
+		const SnapUnwalkTally & t = g_uwCensusByClass[s_order[k]];
+		const FString name = snap_PropClassName((unsigned short)s_order[k]);
+		if (filter.IsNotEmpty() && (strstr(name.GetChars(), filter.GetChars()) == NULL))
+			continue;
+		FString reasons;
+		for (int r = 0; r < SNAPUW_REASONS; ++r)
+			if (t.byReason[r] > 0)
+				reasons.AppendFormat(", %s %u", ComputeUnwalkReasonName(r), t.byReason[r]);
+		Printf("  %-26s %6u of %u decisions underivable%s\n", name.GetChars(),
+			ComputeUnwalkCount(t), t.decisions, reasons.GetChars());
+		++listed;
+	}
+	Printf("fua_snap_unwalkable: %u classes listed, over this report window\n", listed);
 }
 
 //*****************************************************************************
@@ -4085,11 +4683,14 @@ static void snap_CaptureAndMeasure()
 				++g_ownedSkipped;
 			if (absence != SNAPCENSUS_PRESENT)
 				continue;
+			snap_IdCensusCaptured(pActor);
 
 			// Before capture, so both compare against what this actor held on
 			// the PREVIOUS tic.
 			snap_NoteBranch(pActor);
 			snap_NoteStraightness(pActor);
+			// [Kaori-Chani] And the branch census's cause, from what snap_NoteBranch found.
+			snap_NoteBranchCause(pActor);
 
 			SnapEntityState state;
 			snap_CaptureActor(pActor, state);
@@ -4104,6 +4705,10 @@ static void snap_CaptureAndMeasure()
 				if (pActor->target != NULL)
 					++g_huntingMonsters;
 			}
+			// [Kaori-Chani] The monster target census takes a live monster's target.
+			if (((pActor->flags & MF_COUNTKILL) || (pActor->flags3 & MF3_ISMONSTER))
+				&& (pActor->health > 0))
+				snap_NoteMonsterTarget(pActor);
 
 			// Server-side priority hints, deciding who gets a scarce budget.
 			BYTE pri = 0;

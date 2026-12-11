@@ -42,6 +42,13 @@ enum
 // round trip being a large share of the budget.
 #define SNAP_ENTERCLASS_REPORT		6
 
+#include "features/net-snapshot/computation/idcensus_compute.h"	// SnapIdTally
+#include "features/net-snapshot/computation/uvcensus_compute.h"	// SnapUserVarTally
+#include "features/net-snapshot/computation/tgtcensus_compute.h"	// SnapTargetTally
+#include "features/net-snapshot/computation/brcensus_compute.h"	// SnapBranchTally
+#include "features/net-snapshot/computation/dirtycls_compute.h"	// SnapDirtyClassTally
+#include "features/net-snapshot/computation/unwalk_compute.h"	// SnapUnwalkTally
+
 
 namespace zx { namespace netsnapshot {
 
@@ -116,6 +123,10 @@ extern QWORD g_ceTidRule[4], g_ceOrphaned, g_ceAcsKept;
 extern QWORD g_ceAcsRouted, g_ceAcsClientSide;	// routed ACS spawns
 extern QWORD g_ceJoins, g_ceJoinAlive, g_ceJoinWorst;
 extern unsigned int* g_ceAgeByClass;	// scratch for the report
+extern QWORD g_ceDressSeen, g_ceDressed, g_ceDressMaterial, g_ceDressUniforms;
+extern QWORD g_ceEffect, g_ceEffectDressed, g_csSends;
+extern unsigned int* g_ceDressByClass;	// [Kaori-Chani] dressed copies, by class
+extern unsigned int* g_csSendByClass;	// [Kaori-Chani] A_ClientsideACSExecute's sends, by class
 extern unsigned int g_cmNetworked, g_cmListed, g_cmLive, g_cmSolidOnly;
 extern unsigned int g_cmRefused[4];	// marker, tid, special, args
 extern unsigned int* g_cmListedByClass;
@@ -200,6 +211,26 @@ void snap_CosEnsure();
 BYTE snap_CosRow(unsigned int id);
 bool snap_CosIsCosmetic(unsigned int id);
 void snap_CosCountersReset();
+extern SnapIdTally* g_idCensusByClass;	// the id census, by class
+void snap_IdCensusWindowEnd();
+extern SnapUserVarTally* g_uvCensusByClass;	// the user-variable census, by class
+// [Kaori-Chani] Where a class's state parameters read a user variable (SNAPUV_READS_), and the
+// census's tallies cleared as the report window resets.
+int snap_UserVarReads( unsigned int classId );
+void snap_UserVarWindowEnd();
+extern SnapTargetTally* g_tgtCensusByClass;	// the monster target census, by class
+// [Kaori-Chani] The monster target census's tallies cleared as the report window resets.
+void snap_TargetWindowEnd();
+extern SnapBranchTally* g_brCensusByClass;	// the branch census, by class
+extern SnapBranchArrival g_brArrival;	// and its branches' arrival at clients
+// [Kaori-Chani] The branch census's tallies cleared as the report window resets.
+void snap_BranchWindowEnd();
+extern SnapDirtyClassTally* g_dcCensusByClass;	// the dirty census, by class
+// [Kaori-Chani] The dirty census by class's tallies cleared with g_stats'.
+void snap_DirtyClassWindowEnd();
+extern SnapUnwalkTally* g_uwCensusByClass;	// the unwalkable census, by class
+// [Kaori-Chani] The unwalkable census's tallies cleared once its line has printed.
+void snap_UnwalkWindowEnd();
 unsigned int snap_CosCountAlive(unsigned int* pPast5, unsigned int* pPast30, unsigned int* pTidNow);
 void snap_CatchUpStats(unsigned int& dropped, unsigned int& pumps, unsigned int& worst,
 	unsigned int& runs, int& worstPercent);

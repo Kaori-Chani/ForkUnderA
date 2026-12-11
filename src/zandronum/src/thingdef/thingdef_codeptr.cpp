@@ -1021,6 +1021,8 @@ static void DoJump(AActor * self, FState * CallingState, FState *jumpto, StateCa
 				SERVERCOMMANDS_MoveThing( self, CM_X|CM_Y|CM_Z );
 		}
 
+		// [Kaori-Chani] A jump for the branch census, unless the action behind it names it.
+		zx::netsnapshot::NoteBranchCause(self, SNAPBRB_JUMP);
 		self->SetState (jumpto);
 	}
 	else
@@ -1063,6 +1065,8 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, A_Jump)
 	{
 		int jumps = 2 + (count == 2? 0 : (pr_cajump() % (count - 1)));
 		ACTION_PARAM_STATE(jumpto, jumps);
+		// [Kaori-Chani] The draw jumped, for the branch census.
+		zx::netsnapshot::NoteBranchCause(self, SNAPBRB_AJUMP);
 		ACTION_JUMP(jumpto, CLIENTUPDATE_FRAME ); // [BC] Random state changes shouldn't be client-side.
 	}
 	ACTION_SET_RESULT(false);	// Jumps should never set the result for inventory state chains!
@@ -6757,6 +6761,8 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, A_MonsterRefire)
 		|| self->target->health <= 0
 		|| !P_CheckSight (self, self->target, SF_SEEPASTBLOCKEVERYTHING|SF_SEEPASTSHOOTABLELINES) )
 	{
+		// [Kaori-Chani] A refire's stop, for the branch census.
+		zx::netsnapshot::NoteBranchCause(self, SNAPBRB_REFIRE);
 		ACTION_JUMP(jump,CLIENTUPDATE_FRAME);	// [BB] Since monsters don't have targets on the client end, we need to send an update.
 	}
 }
@@ -7335,7 +7341,11 @@ static void SetUserVarFrom(AActor *self, int paramIndex, FName varname, bool arr
 			call != NULL ? call->ScriptPosition.FileName.GetChars() : NULL, call != NULL ? call->ScriptPosition.ScriptLine : 0).c_str());
 		return;
 	}
+	// [Kaori-Chani] The user-variable census counts the write, an action's, from the value before.
+	const double before = zx::decorateuzdoom::LoadUserVar(slot);
 	zx::decorateuzdoom::StoreUserVar(slot, value);
+	zx::netsnapshot::NoteUserVarWrite(self, SNAPUV_ACTION, slot.isFloat, before,
+		zx::decorateuzdoom::LoadUserVar(slot));
 }
 
 DEFINE_ACTION_FUNCTION_PARAMS(AActor, A_SetUserVar)
@@ -7907,6 +7917,14 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, A_Warp)
 //
 //==========================================================================
 
+// [Kaori-Chani] A named script starts on a client only for an actor it handles, never a snapshot
+// mirror, whose { } block runs every call while the server's actor runs the same state.
+static bool codeptr_NamedScriptHeld( const AActor *self )
+{
+	return NETWORK_InClientModeAndActorNotClientHandled( self )
+		|| (( self->NetworkFlags & NETFL_MIRROR ) != 0 );
+}
+
 DEFINE_ACTION_FUNCTION_PARAMS(AActor, ACS_NamedExecuteWithResult)
 {
 	ACTION_PARAM_START(5);
@@ -7918,7 +7936,7 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, ACS_NamedExecuteWithResult)
 	ACTION_PARAM_INT(arg4, 4);
 
 	// [BB] This is handled server-side.
-	if ( NETWORK_InClientModeAndActorNotClientHandled( self ) )
+	if ( codeptr_NamedScriptHeld( self ) )
 		return;
 
 	bool res = !!P_ExecuteSpecial(ACS_ExecuteWithResult, NULL, self, false, -scriptname, arg1, arg2, arg3, arg4);
@@ -7937,7 +7955,7 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, ACS_NamedExecute)
 	ACTION_PARAM_INT(arg3, 4);
 
 	// [BB] This is handled server-side.
-	if ( NETWORK_InClientModeAndActorNotClientHandled( self ) )
+	if ( codeptr_NamedScriptHeld( self ) )
 		return;
 
 	bool res = !!P_ExecuteSpecial(ACS_Execute, NULL, self, false, -scriptname, mapnum, arg1, arg2, arg3);
@@ -7956,7 +7974,7 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, ACS_NamedExecuteAlways)
 	ACTION_PARAM_INT(arg3, 4);
 
 	// [BB] This is handled server-side.
-	if ( NETWORK_InClientModeAndActorNotClientHandled( self ) )
+	if ( codeptr_NamedScriptHeld( self ) )
 		return;
 
 	bool res = !!P_ExecuteSpecial(ACS_ExecuteAlways, NULL, self, false, -scriptname, mapnum, arg1, arg2, arg3);
@@ -7975,7 +7993,7 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, ACS_NamedLockedExecute)
 	ACTION_PARAM_INT(lock, 4);
 
 	// [BB] This is handled server-side.
-	if ( NETWORK_InClientModeAndActorNotClientHandled( self ) )
+	if ( codeptr_NamedScriptHeld( self ) )
 		return;
 
 	bool res = !!P_ExecuteSpecial(ACS_LockedExecute, NULL, self, false, -scriptname, mapnum, arg1, arg2, lock);
@@ -7994,7 +8012,7 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, ACS_NamedLockedExecuteDoor)
 	ACTION_PARAM_INT(lock, 4);
 
 	// [BB] This is handled server-side.
-	if ( NETWORK_InClientModeAndActorNotClientHandled( self ) )
+	if ( codeptr_NamedScriptHeld( self ) )
 		return;
 
 	bool res = !!P_ExecuteSpecial(ACS_LockedExecuteDoor, NULL, self, false, -scriptname, mapnum, arg1, arg2, lock);
@@ -8239,7 +8257,21 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, A_ClientsideACSExecute)
 	ACTION_PARAM_INT(arg3, 3);
 	ACTION_PARAM_INT(arg4, 4);
 
-	if (NETWORK_GetState() > NETSTATE_CLIENT || !ACS_IsScriptClientSide(-scriptname))
+	if (!ACS_IsScriptClientSide(-scriptname))
+		return;
+
+	// [Kaori-Chani] features/net-replication: a server sends the start where no client holds a copy
+	// of the actor to run it, as LS_ACS_ExecuteWithResult sends a client-side script's.
+	if (zx::net::IsServer())
+	{
+		const int args[4] = { arg1, arg2, arg3, arg4 };
+		zx::netreplication::SendClientsideScript(self, -scriptname, args);
+		return;
+	}
+
+	// [Kaori-Chani] A snapshot mirror runs it only in a spawning { } block, where the server's
+	// start or the legacy copy's own run already reaches this client.
+	if (self->NetworkFlags & NETFL_MIRROR)
 		return;
 
 	bool res = !!P_ExecuteSpecial(ACS_ExecuteWithResult, NULL, self, false, -scriptname, arg1, arg2, arg3, arg4);
