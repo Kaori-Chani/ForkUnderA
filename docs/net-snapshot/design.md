@@ -1700,10 +1700,15 @@ actions:
   runs a state's actions once for the server tic it entered it on, a resync replaying the ring
   from its entry and refusing the runs it made. A record reads a fresh ring, made with its
   mirror, as a seed only on the tic it was seeded, so a missile flying one looping state takes its
-  Death as a jump. A projectile class's jump to a state that a death entry's zero-tic chain lands
-  on runs from the entry the server's explosion took, which misc bits 13-14 carry, else from the
-  first of Death, Death.Extreme and Crash whose chain lands there, so the spawners of those
-  zero-tic states run as the server's did. A seed's set and the hard resync never spawn.
+  Death as a jump. A jump or a seed into a death chain, to a state a death entry's zero-tic chain
+  lands on, runs from the head the wire tells for the dying actor (`GhostHeadEntry`) where that
+  head's chain lands there, and a projectile's without one from the entry the server's explosion
+  took, which misc bits 13-14 carry, else from the first of Death, Death.Extreme and Crash whose
+  chain lands there, so the spawners of those zero-tic states run as the server's did. A monster
+  the client holds takes its death's zero-tic states from the detour event (`SNAPEV_DETOUR`), as a
+  death from outside its own tick is one, but one killed before the client acknowledged its enter
+  is sent no detour and its first record seeds the corpse, so its head, told from v47 on the
+  death's own tic too, is what runs them (B.50). A seed's set and the hard resync never spawn.
 - **`P_RemoveThing` and `P_DamageMobj` refuse a mirror**, so a child's `A_RemoveMaster`,
   `A_KillMaster` or `A_DamageMaster` cannot reach it.
 - **The missile's target crosses the wire.** `A_CustomMissile` in aim modes 0 and 1 spawns only with
@@ -1971,6 +1976,12 @@ lost fraction stayed in a 3D midtexture.
 
 **Records and the join's absolute writes are unordered**; ownership keeps the older writes off what
 a record owns. Residual: a driven sector with motion of its own before the join stays off by it.
+
+**A write after the server's mover ended folds into its GONE.** A client's owner holds a refused
+write for its GONE, but a write that lands with no owner, as an animated door's open after a close
+shorter than the snapshot's delay, is applied and then undone by the GONE behind it. So the server
+folds a floor or ceiling write sent to every client into a GONE still pending on that plane, which
+goes again with the written height (`FoldPlaneWrite`, B.43); what stays is Appendix B9.
 
 **A map reset opens a window in which nothing is owned**, since its absolute writes postdate every
 record and the reset destroys the owners. The client's `GAME_ResetMap` opens it and destroys the
@@ -2937,10 +2948,6 @@ promptly.
 - A mirror runs `A_CheckSightOrRange` and `A_CheckRange`, which a 3.3 client ran on its own copy,
   so an effect they gate stops where no player is near, its jump running only spawners and
   measuring remote players from their mirrors. A block of checks alone is not run.
-- A monster whose death reaches its mirror on the tic the mirror's ring was seeded runs at most the
-  state the record names, as a record that tic is a seed: a missile's runs its death chain from
-  the entry (4c), but a monster has no such entry to find, so its death's earlier states' spawns
-  are lost (step 4d).
 - Only `AActor::Tick`'s pulse and stealth fade are anchored (`SNAPGRP_FADE`, 4b). An alpha a
   state's action moves, `A_FadeIn`, `A_FadeOut`, `A_FadeTo` or `A_SetTranslucent`, still sends a
   render record each tic it moves, as a mirror runs no such action.
@@ -3478,6 +3485,18 @@ what would reopen it.
 - **Why it stands:** carrying them costs more than the error it removes.
 - **Measured:** 3b2's missile probe, about 55 bytes a tic a client for about 2.4 units.
 - **Reopens it:** step 7's budget allowing about 55 bytes a tic a client.
+
+### B9. A door's open that a GONE already in flight closes for a datagram
+
+- **What:** a client whose older GONE was already in flight when the server folded a later write
+  into it applies that GONE first, so its plane stands at the mover's end for about one datagram
+  before the GONE sent again restores the write. A slope write (`SetSector*PlaneSlope`) is not
+  folded, as a GONE carries a plane's height alone.
+- **Why it stands:** ordering the reliable stream's writes against the snapshot's records needs a
+  stamp on a stock command or a counter in the GONE, bytes for a flash of one datagram.
+- **Measured:** netdoorrace's short lane ends open on every client; the flash is not measured.
+- **Reopens it:** a door that crushes or blocks for that datagram, or a mod that tilts a plane as
+  its mover ends.
 
 ## Appendix C — key existing assets and their fates
 

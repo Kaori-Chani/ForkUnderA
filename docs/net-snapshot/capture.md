@@ -230,7 +230,8 @@ Legacy suppression (see [Gating legacy](design.md#gating-legacy)):
   (`ComputeStampedAge`, `ComputeNotedAge`), and the spawn tic its spawn's note's
   (`ComputeNotedSpawnTic`).
   A dying actor's head, a missile's death or a corpse's, it stamps once the actor has left it,
-  as the head's qstate and age, within a second (`ComputeHeadAge`, v45).
+  on the head's own tic too, as the head's qstate and age plus one, within a second
+  (`ComputeHeadAge`, v45, v47).
   The capture sets a non-player's `SNAPMISC_RIDDEN` from its `StuckCount`.
 - `SuppressesLegacySprite`: `SERVERCOMMANDS_SetThingSpriteFrame`'s test, the same answer; a send
   to everyone marks a non-player's id at any level, since a level-2 mirror draws from its state too.
@@ -271,7 +272,10 @@ Capture helpers the per-client pass and the client use:
   `SNAP_APPEAR_MAX_TICS`. Takes wire values only, and names an underivable answer's reason
   for the unwalkable census below.
 - `BranchedThisTic`, `BranchCensus`, `BranchReset`: the branch detector's answer per id, its census,
-  and its reset.
+  and its reset. The detector also counts each branch by the tics from its `SetState`, as its id's
+  note dates it, to the capture that found it, on the report's `branch lag` line (B.24).
+- `SpriteFrameEmpty`: whether a captured sprite and frame are TNT1's, which the census of deaths
+  cut at their entity's leave splits by (B.23).
 - `NoteDetour`, `DetouredThisTic`: a zero-tic detour no record shows. At level 3 no legacy command
   tells a client of a `SetState`, so while `g_bSnapDetourWatch` is up `AActor::SetState` notes one
   from outside the actor's own tick (`g_pSnapTickSelf`) into a zero-tic chain that runs a mirror's
@@ -622,6 +626,11 @@ Mover capture (see [Movers](design.md#71-movers)):
 - `MoverSlotCount`, `MoverSlotRead`: how the per-client pass reads the table.
 - `NewMoverGen`: a fresh generation, never 0, from the one counter every slot draws on.
 - `MoverPolyStats`: polyobject slots reclaimed, entries over the body cap, rotator re-anchors.
+- `FoldPlaneWrite`, `MoverFoldStats`: `SERVERCOMMANDS_SetSectorFloorPlane` and
+  `SERVERCOMMANDS_SetSectorCeilingPlane`, sent to every client, fold the written height into a GONE
+  still pending on that plane (`ComputeWriteFoldsGone`) and bump its `seq`, so every client is sent
+  it again and a late GONE cannot undo the write, counted on the `[snap] movers` line (B.43,
+  [Appendix B9](design.md#b9-a-doors-open-that-a-gone-already-in-flight-closes-for-a-datagram)).
 - `MoversOn`, `MoverGate`, `MoverServerStops`, `ServerMoverGateStats`: the capture's gate, the
   legacy mover gate latched once a pump, the call in each stopped legacy mover command, and what it
   stopped. `ServerGatesLegacy` ([movers.md](movers.md)) exposes the same latch to the mover code.

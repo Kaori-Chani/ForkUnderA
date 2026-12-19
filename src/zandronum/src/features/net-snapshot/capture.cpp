@@ -2837,6 +2837,9 @@ unsigned int g_brVel[3];		// still, <8 units/tic, 8+
 unsigned int g_brDeaths = 0;
 unsigned int g_brDeathsNear = 0;	// deaths inside 512 units
 unsigned int g_brTotal = 0;
+// [Kaori-Chani] Branches by the tics from their SetState to the capture that found them, 0, 1, 2-6,
+// 7-15 and 16 or more, and those no note dates, once per branch as g_branchCount (B.24).
+unsigned int g_brLag[6];
 }} // namespace zx::netsnapshot
 
 //*****************************************************************************
@@ -3455,6 +3458,22 @@ static bool snap_ChainReaches(FState* pFrom, FState* pTo)
 	return false;
 }
 
+// [Kaori-Chani] A found branch into the lag census, dated by its id's note: the head it set since
+// the last capture, else the state it holds where the note names it (B.24).
+static void snap_CountLag(const AActor* pActor, unsigned int id)
+{
+	const SnapEntryNote& n = g_entryNotes[id];
+	const bool bHead = (n.pActor == pActor) && (n.pHead != NULL)
+		&& (n.headTic >= g_prevAnimTic[id]);
+	if ((bHead == false) && (snap_Noted(pActor) == false))
+	{
+		++g_brLag[5];
+		return;
+	}
+	const int lag = ComputeNotedAge(bHead ? n.headTic : n.tic, gametic);
+	++g_brLag[(lag == 0) ? 0 : (lag == 1) ? 1 : (lag <= 6) ? 2 : (lag <= 15) ? 3 : 4];
+}
+
 static void snap_NoteBranch(AActor* pActor)
 {
 	if ((pActor == NULL) || (pActor->NetID == 0) || (pActor->NetID >= SNAP_MAXID))
@@ -3495,6 +3514,7 @@ static void snap_NoteBranch(AActor* pActor)
 	{
 		g_branchedTic[id] = 1;
 		++g_branchCount;
+		snap_CountLag(pActor, id);
 	}
 	// [Kaori-Chani] Or a SetState into it since that capture, which a catch-up's tics can hide.
 	else if ((pPrev != NULL) && (pNow == pPrev) && ((pActor->tics > prevTics)
@@ -3506,10 +3526,16 @@ static void snap_NoteBranch(AActor* pActor)
 		g_branchedTic[id] = 1;
 		++g_branchCount;
 		++g_reentryCount;
+		snap_CountLag(pActor, id);
 	}
 	g_prevAnimState[id] = pNow;
 	g_prevAnimTics[id] = pActor->tics;
 	g_prevAnimTic[id] = gametic;
+}
+
+bool zx::netsnapshot::SpriteFrameEmpty(WORD spriteframe)
+{
+	return SpriteFromPack(spriteframe) == SPR_TNT1;
 }
 
 // Called from the per-client pass, where distance and staleness are known.
@@ -7515,6 +7541,8 @@ static unsigned int		g_moverSweptPressure = 0;
 // Gone slots a started client held past the old backstop (until acked or gone).
 static unsigned int		g_moverHeldPast = 0;
 static unsigned int		g_moverHeldLongest = 0;	// frames, over the window
+// [Kaori-Chani] Gone slots a broadcast plane write folded into, sent again with its height (B.43).
+static unsigned int		g_moverFolded = 0;
 
 // SNAPMV_POLY bodies by polyobject index, zeroed on growth and at a map change.
 static TArray<SnapMoverPoly>	g_moverPolyBody;
@@ -7808,6 +7836,53 @@ static void snap_MoverCommit(SnapMoverSlot * pSlot, BYTE cls, unsigned int index
 			pSlot->seq = 1;		// 0 is "this client has been sent nothing"
 		++g_moverBumps;
 	}
+}
+
+// [Kaori-Chani] The height a slot's record carries for one of its planes, NULL for a plane it has
+// none for.
+static fixed_t * snap_SlotPlaneD(SnapMoverSlot & sl, BYTE plane)
+{
+	const bool bFloor = (plane == SNAPMV_PLANE_FLOOR);
+	switch (sl.cls)
+	{
+	case SNAPMV_PLAT:		return bFloor ? &sl.body.plat.planeD : NULL;
+	case SNAPMV_FLOOR:		return bFloor ? &sl.body.floor.planeD : NULL;
+	case SNAPMV_CEILING:	return bFloor ? NULL : &sl.body.ceiling.planeD;
+	case SNAPMV_DOOR:		return bFloor ? NULL : &sl.body.door.planeD;
+	case SNAPMV_ELEVATOR:
+		return bFloor ? &sl.body.elevator.floorPlaneD : &sl.body.elevator.ceilingPlaneD;
+	case SNAPMV_PILLAR:
+		return bFloor ? &sl.body.pillar.floorPlaneD : &sl.body.pillar.ceilingPlaneD;
+	default:				return NULL;
+	}
+}
+
+void zx::netsnapshot::FoldPlaneWrite(unsigned int sector, bool bCeiling)
+{
+	if ((MoversOn() == false) || (sector >= (unsigned int)numsectors))
+		return;
+	const BYTE plane = bCeiling ? SNAPMV_PLANE_CEILING : SNAPMV_PLANE_FLOOR;
+	const fixed_t d = bCeiling ? sectors[sector].ceilingplane.d : sectors[sector].floorplane.d;
+	for (unsigned int i = 0; i < g_moverSlotsUsed; ++i)
+	{
+		SnapMoverSlot & sl = g_moverSlots[i];
+		fixed_t * const pD = (sl.owner != NULL) ? snap_SlotPlaneD(sl, plane) : NULL;
+		if ((pD == NULL) || (ComputeWriteFoldsGone(sl.goneTic != 0, sl.index, snap_SlotPlanes(sl),
+			sector, plane, *pD, d) == false))
+			continue;
+		*pD = d;
+		// [Kaori-Chani] A new seq, so a client that acked the old GONE is sent this one.
+		if (++sl.seq == 0)
+			sl.seq = 1;
+		++g_moverFolded;
+	}
+}
+
+void zx::netsnapshot::MoverFoldStats(unsigned int & folded, bool bReset)
+{
+	folded = g_moverFolded;
+	if (bReset)
+		g_moverFolded = 0;
 }
 
 void zx::netsnapshot::MoverCapturePlat(const void * pOwner, unsigned int index,

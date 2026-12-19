@@ -199,6 +199,8 @@ Report readings, per frame or per window (each feeds a `[snap]` line):
 - `ServerEventStats`, `EventEmitStats`, `EventTerminals`, `EventSkips` and `ServerEventStatsReset`:
   queued, sent, expired and dropped events, the emitter's share, deaths apart, the skips, and their
   reset.
+- `EventCutCensus`: the deaths an entity's leave cut, never sent or short of their copies, split by
+  whether their state shows a sprite or TNT1 and by class, on the report's `death cuts` line (B.23).
 - `AcksAhead`: acks ignored for naming a datagram not yet sent, on the datagram delivery line.
 - `RepairStats`, `AckLossStats`, `MaybeStats`, `PresenceStats`: what repair reverted -- frames,
   entities, movers and property slots -- frames resolved and lost, unconfirmed enters, and enters
@@ -220,10 +222,12 @@ Report readings, per frame or per window (each feeds a `[snap]` line):
   short, both on the properties line. A set is written with its user-variable words read from the
   actor then, into a buffer sized for them, and a record past `SnapEmitRec`'s bytes keeps them in
   the frame's own wide buffer; a set past what the frame has left waits in its place, unless it is
-  the frame's first, which no frame would hold. A set whose actor went before its words were read
-  goes unsent, as one without them would put the mirror's back at the class's. `UserWordStats`
-  gives the sets sent with words, the bytes the words took, the most one carried, the sets sent
-  past the budget and those left unsent so, for the `[snap] user words` line.
+  the first of a frame with room for the widest set, which no frame would hold. Nothing is reserved
+  ahead of a set, so a frame under the widest still takes the sets that fit, where a reservation of
+  the widest once stopped every set below about 700 bytes (B.39). A set whose actor went before its
+  words were read goes unsent, as one without them would put the mirror's back at the class's.
+  `UserWordStats` gives the sets sent with words, the bytes the words took, the most one carried,
+  the sets sent past the budget and those left unsent so, for the `[snap] user words` line.
 - `PendingFrames`, `BelievedCount`, `LastAckedSeq`, `AggregateHealth`, `GetCensus`,
   `ResetWindowStats`: client health and the visibility census.
 - `ReferenceCheckStats`: the reference check's ids in flight, ids at rest and psprites, and those
