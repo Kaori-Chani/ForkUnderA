@@ -461,8 +461,8 @@ Mirror spawns (the client reads these too):
   in a first-tic chain; the argument layout is `ComputeStateArgSlots`'s.
 - `AnyReachableState`: whether a test passes any frame a class owns or can reach by its labels, next
   frames and `StateJumpTargets`, since a DeHackEd patch's frames are in no class's own list.
-- `ForgetClassData`: drops what is cached by class, frame and action declaration, which a
-  `wad_reload` frees.
+- `ForgetClassData`: drops what is cached by class, frame, parameter owner and action declaration,
+  which a `wad_reload` frees, and the mirrors' own (`ForgetMirrorClassData`).
 - `HealthBase`: the health HEALTH is a difference from, `SpawnHealth`'s unfriendly branch from the
   class and the skill alone, so the client's mirror, whose flags and start health may differ from
   the server's actor, computes the same one.

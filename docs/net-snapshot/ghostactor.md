@@ -1239,6 +1239,8 @@ Lookups:
 Sounds, spawns and respawns:
 - `PointSoundPending`, `CountPointSoundOnMirror`.
 - `CosmeticEvents`, `CosmeticCountsReset`, `CosmeticSpawn`, `CosmeticFirstTick`, `CosmeticForget`.
+- `ForgetMirrorClassData`: drops what the mirrors keep by class or frame, their reports' counts by
+  class among it, for `ForgetClassData`.
 - `MirrorSpawnAction`, with `g_bSnapMirrorSpawns` up while a mirror's spawners run.
 - `MirrorDrawTic`: the server id and tic of the advance step or record set running a mirror's
   action, false outside both.

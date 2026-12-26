@@ -1408,16 +1408,6 @@ static const PSymbolActionFunction* snap_ActionDecl(actionf_p func)
 	return pDecl;
 }
 
-void zx::netsnapshot::ForgetClassData()
-{
-	g_actionDecls.Clear();
-	g_jdStates.Clear();
-	if (g_classSpawns != NULL)
-		memset(g_classSpawns, 0, SNAP_MAXID);
-	if (g_classDraws != NULL)
-		memset(g_classDraws, 0, SNAP_MAXID);
-}
-
 int zx::netsnapshot::StateJumpTargets(const FState* pState, const PClass* pType, FState** out, int maxOut)
 {
 	if ((pState == NULL) || (pState->ActionFunc == NULL) || (out == NULL) || (maxOut <= 0))
@@ -4040,6 +4030,23 @@ static int snap_ClassUserVarReads(const PClass* pType)
 // [Kaori-Chani] Whether each class's user variables travel, by network index: 0 not yet looked
 // at, 1 not, 2 they do.
 static BYTE g_uvTravel[SNAP_MAXID];
+
+void zx::netsnapshot::ForgetClassData()
+{
+	g_actionDecls.Clear();
+	g_jdStates.Clear();
+	if (g_classSpawns != NULL)
+		memset(g_classSpawns, 0, SNAP_MAXID);
+	if (g_classDraws != NULL)
+		memset(g_classDraws, 0, SNAP_MAXID);
+	// [Kaori-Chani] And what is kept by a parameter's class, or by network index.
+	g_cosSpecialOwners.Clear();
+	g_cosOwnersBuilt = false;
+	g_uvReadOwners.Clear();
+	g_uvReadOwnersBuilt = false;
+	memset(g_uvTravel, 0, sizeof(g_uvTravel));
+	ForgetMirrorClassData();
+}
 
 bool zx::netsnapshot::UserVarWords(const PClass* pType, unsigned int& first, unsigned int& words)
 {

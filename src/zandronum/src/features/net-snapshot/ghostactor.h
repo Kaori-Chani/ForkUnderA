@@ -215,6 +215,9 @@ namespace zx { namespace netsnapshot {
 void CosmeticEvents(BYTESTREAM_s *pByteStream);
 // Clears the stats line's event counts, for fua_snap_fuzz to drop its own.
 void CosmeticCountsReset();
+// [Kaori-Chani] Drops what the mirrors keep by class or frame, the reports' counts among it, as
+// ForgetClassData does the rest.
+void ForgetMirrorClassData();
 // Spawn: a copy run forward by its age passes the rest on to what it spawns.
 void CosmeticSpawn(AActor *pActor);
 // TickThinkers, before the first Tick: run the copy forward by its age.

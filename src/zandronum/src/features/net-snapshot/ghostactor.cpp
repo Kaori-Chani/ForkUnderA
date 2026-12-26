@@ -2474,6 +2474,17 @@ void zx::netsnapshot::CosmeticCountsReset()
 	g_cosByClass.Clear();
 }
 
+void zx::netsnapshot::ForgetMirrorClassData()
+{
+	g_msStateOk.Clear();
+	g_cosByClass.Clear();
+	g_msByClass.Clear();
+	g_tgtNoneByClass.Clear();
+	probe_Clear();
+	g_checkFirst.type = NULL;
+	g_unpaidFirstType = NULL;
+}
+
 // [Kaori-Chani] The server's default skybox by net id (SetDefaultSkybox), kept until the map goes,
 // so a mirror that enters with it later, or again after a leave, takes it.
 static unsigned int g_defaultSkyboxID = 0;
