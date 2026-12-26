@@ -65,6 +65,7 @@
 #include "features/net-snapshot/capture.h"	// [Kaori-Chani] PlayerPastAt
 #include "features/net-snapshot/computation/drawntic_compute.h"	// [Kaori-Chani] the told tic
 #include "features/net-snapshot/ghostactor.h"	// [Kaori-Chani] RewindShownPlayers
+#include "features/net-snapshot/missilelog.h"	// [Kaori-Chani] fua_missile_report
 
 CVAR(Flag, sv_nounlagged, zadmflags, ZADF_NOUNLAGGED);
 CVAR( Bool, sv_unlagged_debugactors, false, 0 )
@@ -113,6 +114,7 @@ void UNLAGGED_Tick( void )
 		if ( PLAYER_IsValidPlayerWithMo( ulIdx ) )
 			UNLAGGED_RecordPlayer( &players[ulIdx] );
 	}
+	zx::netsnapshot::NoteMissileTic( );
 }
 
 //Figure out which tic to use for reconciliation

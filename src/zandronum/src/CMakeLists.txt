@@ -2262,6 +2262,7 @@ add_library( netsnapshot_layers OBJECT
 	features/net-snapshot/ghostactor.cpp
 	features/net-snapshot/localpred.cpp
 	features/net-snapshot/lead.cpp
+	features/net-snapshot/missilelog.cpp
 	features/net-snapshot/movers.cpp
 	features/net-snapshot/polyobj.cpp
 	features/net-snapshot/record.cpp

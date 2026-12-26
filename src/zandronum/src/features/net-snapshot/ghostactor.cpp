@@ -92,6 +92,7 @@
 #include "features/net-snapshot/computation/shownlog_compute.h"	// [Kaori-Chani] frames shown
 #include "features/net-snapshot/computation/lead_compute.h"	// [Kaori-Chani] players a tic on
 #include "features/net-snapshot/lead.h"
+#include "features/net-snapshot/missilelog.h"
 #include "features/plane-impact/computation/planeimpact_compute.h"	// [Kaori-Chani] plane stops
 #include "features/decorate-uzdoom/computation/spritelook_compute.h"	// [Kaori-Chani] blend flags
 #include "features/thru-bits/computation/thrubits_compute.h"	// [Kaori-Chani] a projectile's stop
@@ -9523,6 +9524,10 @@ void zx::netsnapshot::GhostFrame()
 		// [Kaori-Chani] Where the probe's mirror was drawn, for the next record to be read against.
 		if (fua_csnap_missileprobe)
 			probe_Drawn(id, pActor, pose);
+		// [Kaori-Chani] And every missile's, on the same tic, for fua_missile_report.
+		if (MissileLogOn())
+			NoteMissileDrawn(id, pActor, (double)pose.serverTic
+				+ ((double)pose.ageMS * TICRATE / 1000.0), FIXED2DBL(ticFrac));
 
 		// Velocity, which only particle trails read.
 		// [Doruk-Aksoy] The hidden legacy copy's exact one where the wire's quarter-unit step agrees, else the mirror's own kept the same way.
