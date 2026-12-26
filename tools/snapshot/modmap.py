@@ -69,6 +69,7 @@ COLUMNS = [
         ('movers.cpp', [MODULE + '/movers.h', MODULE + '/movers.cpp']),
         ('polyobj.cpp', [MODULE + '/polyobj.h', MODULE + '/polyobj.cpp']),
         ('missilelog.cpp', [MODULE + '/missilelog.h', MODULE + '/missilelog.cpp']),
+        ('missilerun.cpp', [MODULE + '/missilerun.h', MODULE + '/missilerun.cpp']),
     ]),
     ('compute', 'Computation', 'pure, tested apart from the game', [
         (s + '.cpp', comp(s)) for s in (
