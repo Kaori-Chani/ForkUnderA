@@ -14,8 +14,8 @@ Each part is one line of JSON.
 - `shots`, on a server: each missile a player fired, by its net id, class, muzzle and velocity, the
   tic it was fired in and the client tic of the command that fired it. With it the tic its shooter
   drew each other player on, its place as each of the next `SNAP_MISSILE_PLACES` (12) tics began,
-  and where and in which tic it exploded and at which player, -1 for none. `cut` counts the missiles
-  whose command told of a tic further back than the server allows.
+  and where and in which tic it exploded and at which player, -1 for none. `cut` counts the commands
+  that fired one and told of a tic further back than the server allows.
 - `tics`, on a server: each tic's players as it began, before its commands ran, which is the tic a
   snapshot calls by the same number. `tics 1` prints player 1's alone.
 - `drawn`, on a client: each mirror of a missile, the client tic it was first drawn in and the place
@@ -33,6 +33,7 @@ kept.
 - `NoteMissileFired`: a missile at its muzzle, before it is tried there; only a server's, by a
   player.
 - `NoteMissileEnded`: one exploding, at an actor or none.
+- `NoteMissileCut`: a command held to its shooter's ping ([missilerun.md](missilerun.md)), for `cut`.
 - `NoteMissileTic`: a server's tic beginning.
 - `NoteMissileCommand`: a client's command, once `DrawnTics` has taken its last frame.
 - `NoteMissileDrawn`: a client's mirror, a frame at a time, on the tic the missile probe reads.
@@ -47,7 +48,7 @@ The arithmetic (`computation/missilelog_compute.h`), over a `SnapMissileLog`:
 
 ## Callers
 
-`P_CheckMissileSpawn` and `P_ExplodeMissile` (`p_mobj.cpp`), `UNLAGGED_Tick` (`unlagged.cpp`),
+`P_CheckMissileSpawn` and `P_ExplodeMissile` (`p_mobj.cpp`), a cut run (`missilerun.cpp`), `UNLAGGED_Tick` (`unlagged.cpp`),
 `clientcommand_CreateMoveCommand` (`cl_commands.cpp`) and `GhostFrame` (`ghostactor.cpp`).
 
 ## Tests

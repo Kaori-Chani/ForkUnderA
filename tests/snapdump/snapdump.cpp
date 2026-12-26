@@ -450,7 +450,7 @@ static void dump_Walk(const SnapFrame& fIn, const BYTE* pData, unsigned int size
 			// [Kaori-Chani] The velocity remainders, in 16.16 units as the wire has them.
 			if ((fullMask & SNAPGRP_EXACTVEL) != 0)
 			{
-				SnapVelFrac frac;
+				SnapVelFrac frac = SnapVelFrac();
 				if (!ReadVelFrac(pData + off, size - off, frac))
 				{
 					fprintf(g_out, "\n");
@@ -469,6 +469,19 @@ static void dump_Walk(const SnapFrame& fIn, const BYTE* pData, unsigned int size
 				}
 				fprintf(g_out, " spawnage=%u", (unsigned int)pData[off]);
 				off += SNAP_ENTER_SPAWNAGE_BYTES;
+			}
+			// [Kaori-Chani] The flight, its muzzle's distance in half units and its tics (v52).
+			if ((fullMask & SNAPGRP_FLIGHT) != 0)
+			{
+				SnapVelFrac flown = SnapVelFrac();
+				if (!ReadFlight(pData + off, size - off, flown))
+				{
+					fprintf(g_out, "\n");
+					return dump_Error("flight", off);
+				}
+				fprintf(g_out, " flight=%d,%d,%d,%u", (int)flown.from[0], (int)flown.from[1],
+					(int)flown.from[2], (unsigned int)flown.tics);
+				off += SNAP_ENTER_FLIGHT_BYTES;
 			}
 			++g_totals.enters;
 		}

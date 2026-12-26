@@ -282,6 +282,19 @@ bool GhostFade(unsigned int id, SnapFade& out);
 // the mirror has taken it.
 bool TakeGhostExactVelocity(unsigned int id, fixed_t& vx, fixed_t& vy, fixed_t& vz);
 
+// [Kaori-Chani] A missile its server ran through its shooter's lag, as its enter told: its muzzle,
+// where the enter had it, the tics it flew between and the tic the first of them began.
+struct SnapGhostFlight
+{
+	fixed_t	muzzle[3];
+	fixed_t	told[3];
+	int		tics;
+	int		origin;
+	bool	bEnded;		// it had died by its enter
+};
+// [Kaori-Chani] That, once, for a mirror just made; false for an id whose enter told none.
+bool TakeGhostFlight(unsigned int id, SnapGhostFlight& out);
+
 // How many present ghosts carry a nonzero effects byte.
 unsigned int GhostsWithEffects();
 

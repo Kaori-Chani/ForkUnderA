@@ -317,6 +317,9 @@ Ghost lookups:
   false for none, which the mirror steps its alpha from ([ghostactor.md](ghostactor.md)).
 - `TakeGhostExactVelocity`: the exact velocity the enter's remainders gave, once. A client
   recording's baseline writes the remainders again on each axis whose step still holds it.
+- `TakeGhostFlight`: once, a missile's flight as its enter told it, from its muzzle to where the
+  enter had it, with the tic it was fired on, which a new mirror is drawn along
+  ([ghostactor.md](ghostactor.md)); false for a missile that wasn't run through any lag.
 
 Sampling and the clock:
 - `SampleGhost`, `MissileCapMS` (`fua_csnap_missile_extrap`, raised to the server's bridge), and

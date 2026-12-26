@@ -891,8 +891,8 @@ TEST(SnapshotFormat, TheRecordSizeConstantsAgreeWithTheFrames)
 		const unsigned int worst = SNAP_IDGAP_MAXBYTES
 			+ RecordMaskBytes((DWORD)(SNAPGRP_ALL | SNAPGRP_ENTER))
 			+ EnterHeadBytes(FORMATTEST_FRAMES[fi], true)
-			+ SNAP_ENTER_VELFRAC_BYTES + SNAP_ENTER_SPAWNAGE_BYTES + SNAP_RECORD_HEAD_BYTES
-			+ GroupBytes(FORMATTEST_FRAMES[fi], SNAPGRP_ALL);
+			+ SNAP_ENTER_VELFRAC_BYTES + SNAP_ENTER_SPAWNAGE_BYTES + SNAP_ENTER_FLIGHT_BYTES
+			+ SNAP_RECORD_HEAD_BYTES + GroupBytes(FORMATTEST_FRAMES[fi], SNAPGRP_ALL);
 		EXPECT_LE(worst, (unsigned int)SNAP_MAX_RECORD_BYTES) << "frame " << fi;
 		EXPECT_EQ(RecordBytesMax(FORMATTEST_FRAMES[fi]), worst) << "frame " << fi;
 	}
@@ -1846,7 +1846,7 @@ TEST(SnapshotFormat, ARecordsExactSizeIsWhatTheWriterWrites)
 		(DWORD)(SNAPGRP_FLAGS | SNAPGRP_VELMISC), (DWORD)(SNAPGRP_FLAGS | SNAPGRP_SIZE),
 		(DWORD)(SNAPGRP_SIZE | SNAPGRP_FLOORCLIP), (DWORD)(SNAPGRP_ENTER | SNAPGRP_VELMISC),
 		(DWORD)(SNAPGRP_ENTER | SNAPGRP_POS), (DWORD)(SNAPGRP_POS | SNAPGRP_FADE) };
-	const SnapVelFrac frac = { { -8192, 8191, 1 } };
+	const SnapVelFrac frac = { { -8192, 8191, 1 }, { 9, -9, 0 }, 6 };
 	for (unsigned int i = 0; i < sizeof(masks) / sizeof(masks[0]); ++i)
 	{
 		for (WORD target = 0; target < 4; ++target)
@@ -1862,7 +1862,8 @@ TEST(SnapshotFormat, ARecordsExactSizeIsWhatTheWriterWrites)
 	EXPECT_EQ((unsigned int)SNAP_MAX_RECORD_BYTES_NARROW - SNAP_IDGAP_MAXBYTES,
 		RecordBodyBytes(f, (DWORD)(SNAPGRP_ALL | SNAPGRP_ENTER), e, 1, &frac))
 		<< "every flag word set, a wide APPEAR, HEALTH and TID, SIZE, FLOORCLIP, TARGET, FADE, "
-		"a wide index, SYNCKEYS, the velocity remainders, the spawn age and the head: the worst case";
+		"a wide index, SYNCKEYS, the velocity remainders, the spawn age, the flight and the head: "
+		"the worst case";
 }
 
 // [Kaori-Chani] Map units as a fixed_t, whose constructor takes the raw value.
@@ -4428,6 +4429,45 @@ TEST(SnapshotFormat, AnEntersSpawnAgeFollowsItsRemainders)
 	EXPECT_FALSE(CarriesSpawnAge(SNAPGRP_VELMISC, e)) << "an update";
 	EXPECT_EQ(RecordBodyBytes(f, SNAPGRP_VELMISC, e, 0), WriteRecordBody(rec, f,
 		(DWORD)(SNAPGRP_VELMISC | SNAPGRP_SPAWNAGE), 7, e));
+}
+
+// [Kaori-Chani] A missile's flight follows its enter's spawn age under the third byte's bit 6, only
+// with its remainders and tics to tell, and an older stream's reader refuses the bit (v52).
+TEST(SnapshotFormat, AnEntersFlightFollowsItsSpawnAge)
+{
+	const SnapFrame f = FrameNarrow();
+	SnapEntityState e;
+	memset(&e, 0, sizeof(e));
+	e.qvx = 6;
+	e.spawnAge = 5;
+	SnapVelFrac frac = { { 1, 2, 3 }, { -240, 0, 300 }, 6 };
+	const DWORD mask = (DWORD)(SNAPGRP_ENTER | SNAPGRP_VELMISC);
+	BYTE rec[SNAP_MAX_RECORD_BYTES];
+	const unsigned int n = WriteRecordBody(rec, f, mask, 7, e, NULL, 0, NULL, &frac);
+	EXPECT_EQ(3u + 3u + 6u + 1u + 7u + (unsigned int)SNAP_GRPB_VELMISC, n);
+	EXPECT_EQ(n, RecordBodyBytes(f, mask, e, 0, &frac));
+	EXPECT_EQ((BYTE)0x45, rec[2]) << "EXACTVEL, SPAWNAGE and FLIGHT";
+	SnapVelFrac back = SnapVelFrac();
+	ASSERT_TRUE(ReadFlight(rec + 13, n - 13, back)) << "after the spawn age";
+	EXPECT_EQ(-240, back.from[0]);
+	EXPECT_EQ(0, back.from[1]);
+	EXPECT_EQ(300, back.from[2]);
+	EXPECT_EQ(6, back.tics);
+	EXPECT_FALSE(ReadFlight(rec + 13, 6, back)) << "one byte short";
+	EXPECT_EQ((WORD)6, Read16(rec + 20)) << "VELMISC where the flight ends";
+	DWORD got = 0;
+	ASSERT_EQ(2, ReadRecordMask(rec[0], rec + 1, n - 1, ZSNAP_VERSION, got));
+	EXPECT_EQ(mask | SNAPGRP_EXACTVEL | SNAPGRP_SPAWNAGE | SNAPGRP_FLIGHT, got);
+	EXPECT_EQ(SNAPMASK_UNKNOWN, ReadRecordMask(rec[0], rec + 1, n - 1, ZSNAP_VERSION_FLIGHT - 1,
+		got));
+	EXPECT_EQ(0u, (unsigned int)(SNAPGRP_ALL & SNAPGRP_FLIGHT)) << "not a group";
+
+	frac.tics = 0;
+	EXPECT_EQ(n - 7, WriteRecordBody(rec, f, mask, 7, e, NULL, 0, NULL, &frac)) << "none to tell";
+	EXPECT_EQ((BYTE)0x05, rec[2]);
+	frac.tics = 6;
+	EXPECT_FALSE(CarriesFlight(SNAPGRP_VELMISC, &frac)) << "an update";
+	EXPECT_FALSE(CarriesFlight(mask, NULL));
 }
 
 // [Kaori-Chani] A stamp's age is held to its byte, and a late APPEAR's tics read as at its entry,

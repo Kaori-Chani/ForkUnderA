@@ -25,6 +25,9 @@ bool MissileLogOn();
 // it is tried there.
 void NoteMissileFired(AActor* pMissile);
 
+// [Kaori-Chani] A command that told a tic further back than its ping, held to that.
+void NoteMissileCut();
+
 // [Kaori-Chani] A missile exploding where it stands, at `pHit` or at nothing.
 void NoteMissileEnded(AActor* pMissile, const AActor* pHit);
 

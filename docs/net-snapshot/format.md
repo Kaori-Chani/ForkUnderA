@@ -47,12 +47,13 @@ Its quantizers carry 16.16 through 64-bit arithmetic, so they hold for this engi
   bit 13, `SNAPGRP_EXT2` bit 14 (within v41, a third mask byte follows) and `SNAPGRP_TARGET` bit
   15 (within v40), all eight (`SNAPGRP_EXTKNOWN`). The third byte holds `SNAPGRP_EXACTVEL` at bit
   16, `SNAPGRP_FADE` at bit 17, `SNAPGRP_SPAWNAGE` at bit 18, `SNAPGRP_HEAD` at bit 19 and
-  `SNAPGRP_FUAINDEX` at bit 20, `SNAPGRP_SYNCKEYS` at bit 21 (`SNAPGRP_EXT2KNOWN`). Each
+  `SNAPGRP_FUAINDEX` at bit 20, `SNAPGRP_SYNCKEYS` at bit 21 and `SNAPGRP_FLIGHT` at bit 22
+  (`SNAPGRP_EXT2KNOWN`). Each
   byte past the first is written only for a bit in it or past it, so only an enter or a
   health, TID, flags, floorclip, size, target, fade, index or synced key change, or a head, pays one. A reader
   refuses bit 15 in an older stream, which never set it (`ZSNAP_VERSION_TARGET`), bit 19
   before v45 (`ZSNAP_VERSION_HEAD`), bit 20 before v50 (`ZSNAP_VERSION_FUAINDEX`), bit 21
-  before v51 (`ZSNAP_VERSION_SYNCKEYS`), and reads an older
+  before v51 (`ZSNAP_VERSION_SYNCKEYS`), bit 22 before v52 (`ZSNAP_VERSION_FLIGHT`), and reads an older
   stream's bit 14 as `SNAPGRP_EXACTVEL` itself, with no third byte
   (`ZSNAP_VERSION_MASKEXT2`). `SNAPGRP_EXACTVEL` is not a group: like ENTER it marks
   bytes in the enter's header, and it is set only with ENTER and VELMISC.
@@ -78,6 +79,12 @@ Its quantizers carry 16.16 through 64-bit arithmetic, so they hold for this engi
   nothing. A new
   mirror replays its actor's life from it ([ghostactor.md](ghostactor.md)). A reader that meets
   the bit off an enter stops.
+- An enter's flight (within v52) follows the spawn age: a missile its server ran through its
+  shooter's lag ([missilerun.md](missilerun.md)) tells how far back its muzzle is, three signed
+  16-bit words in half units, and a byte, the tics it flew from there, to where it died if it has.
+  It is sent under `SNAPGRP_FLIGHT` (`CarriesFlight`), not a group, only with EXACTVEL, whose
+  remainders may then all be 0, and within the spawn age's horizon. A reader that meets the bit
+  without EXACTVEL stops.
 - A record's chain head (within v45) follows an enter's bytes, or the mask on any other record:
   a dying actor's head, the state its branch entered, as a qstate word, and a byte, the tics since,
   sent under `SNAPGRP_HEAD` (`CarriesHead`), not a group, only with an APPEAR past the head, a
@@ -327,6 +334,9 @@ Its quantizers carry 16.16 through 64-bit arithmetic, so they hold for this engi
   - v51: the third mask byte's bit 5 is `SNAPGRP_SYNCKEYS`, an actor's synced keys after FUAINDEX
     (`ZSNAP_VERSION_SYNCKEYS`). An older reader refuses the bit, so the version moves; an older
     stream has none, so the oldest readable version stays.
+  - v52: the third mask byte's bit 6 is `SNAPGRP_FLIGHT`, a missile's flight from its muzzle after
+    its enter's spawn age (`ZSNAP_VERSION_FLIGHT`). An older reader refuses the bit, so the version
+    moves; an older stream has none, so the oldest readable version stays.
 
   `SNAPEV_PROPS` arrived after v34 and moved no version: a self-describing type is skipped by a
   reader that does not know it, which is what the version rule below means by not a break.
@@ -413,7 +423,8 @@ Entity records:
 - `WriteRecordBody`, `WriteRecord`: a body (mask, `classId` on an enter, shooter NetID behind
   `SNAP_CLASS_TARGET`, velocity remainders, groups), or a whole record with its id for one-pass
   producers. The writer sets or clears `SNAPGRP_EXACTVEL` itself, by `CarriesVelFrac`, and
-  `RecordBodyBytes` counts by the same rule; `ReadVelFrac` reads the remainders, and
+  `RecordBodyBytes` counts by the same rule; `ReadVelFrac` reads the remainders, `ReadFlight` a
+  flight, which `CarriesFlight` rules, and
   `EnterHeadBytes` sizes an enter's class and shooter with their generations.
 - `IdGapBytes`, `PutIdGap`, `ReadIdGap`, `IdCursorReset`, `RecordIdBytes`, `WriteRecordId`,
   `ReadRecordId`: the id encoding (raw first id, then varint gaps mod 2^16).

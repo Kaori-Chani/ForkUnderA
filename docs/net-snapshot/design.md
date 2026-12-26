@@ -1144,7 +1144,9 @@ shooter where they stand, and with unlagged off, by the server's setting or the 
 this is done. A client traces its own shot from and against the same places
 (`RewindShownPlayers`), so the puffs and decals it predicts are the server's. Unlagged rewinds only
 players and sector planes
-(`UNLAGGED_Reconcile`), the planes always by that slot, so this does not reach monsters.
+(`UNLAGGED_Reconcile`), the planes always by that slot, so this does not reach monsters. A missile
+is run through the tics from there to now as it is fired, where `sv_unlaggedmissiles` allows it
+([missilerun.md](missilerun.md)).
 
 **Motion without velocity stays stepped.** 84-90% of held-moving ghosts carry no wire velocity -
 walkers moving by `P_TryMove`, warps, orbiting effects. Position-derived velocity (the retired

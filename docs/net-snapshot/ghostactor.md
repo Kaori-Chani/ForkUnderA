@@ -499,7 +499,8 @@ for its corpse, from v47 on the death's own tic too (`HeadAgeTics`), so one kill
 client acknowledged its enter, which no detour event reaches, runs its Death's zero-tic states as
 one the client holds does by its detour (netseeddeath's seed lane, B.50, its seen lane the
 guard). A new mirror first replays the tics
-its actor lived before its frame's, from the enter's spawn age (v42) and up to 16
+its actor lived before its frame's, from the enter's spawn age (v42) and up to 16, or 35 for a
+missile run through lag,
 (`ComputeMsSpawnReplay`), from its spawn state on the mirror clock, logged `spawn replay`, its
 first step on the spawn's tic, as the server's fresh thinker ticks on it, and its spawn state's
 stay the longest, down by +RANDOMIZE's cut of up to 3, whose walk enters the seed record's state
@@ -555,6 +556,23 @@ A rocket's or grenade's smoke comes from `AActor::Tick`, and a server makes none
   in the trail's entry, going with it.
 - **Particle trails,** bit 1, need nothing here: `RegisterMirrorEffects` puts each mirror carrying
   effects into `P_RunEffects`.
+
+## Missiles run through lag
+
+A missile its server ran through its shooter's lag ([missilerun.md](missilerun.md)) has flown some
+way by its enter, which tells its flight from the muzzle (`TakeGhostFlight`). Its new mirror is
+drawn from there (`ghost_FlightStart`):
+- **The slide.** The first frame draws it at the muzzle, and what is left of the distance to its own
+  path halves each tic, none left under half a unit (`ComputeFlightSlide`, `ghost_FlightSlide`).
+- **The hit.** One that died before its enter is drawn in flight from the muzzle to the hit over a
+  tic, its record's death held till then, so its explosion comes a tic after its first frame.
+- **Its spawn states' marks** run each where the way from the muzzle had it on that tic
+  (`ComputeFlightAt`, `ghost_FlightReplay`), as new as the mirror; a hit's up to the tic before it.
+- **Its trail and smoke** start at the muzzle: a sliding advance counts as the tics its length takes
+  (`ComputeFlightSmokeTics`, up to `SNAP_FLIGHT_TICS`), so it is no correction, and a fast
+  projectile's trail has no gap from the muzzle on.
+
+Any fast projectile's trail also covers the tic it hit in, up to the hit.
 
 ## Cosmetic events
 
@@ -1520,6 +1538,9 @@ The players' records (`computation/watchplay_compute.h`), up to `SNAP_WATCH_TICS
   tic's play, which skips ahead of what waits past `SNAP_PLAY_BACK`.
 - `ComputePlayNext`: the rule for the tic played next, one tic on or two, and the halves of a tic
   drawn ahead of it, `SNAP_PLAY_AHEAD` (2) at most.
+- `ComputePlayShown`, `ComputePlayShownNote`, `ComputePlayShownAt`: the tic a play shows everyone on,
+  those of the last `SNAP_PLAYS_KEPT` (8) plays, and the one a frame between two of them did, which
+  a command tells when nobody moves to tell it by (`ghost_StillTic`).
 - `ComputeWatchReset`, `ComputeWatchNote`: a player with none, and a tic's record taken, one after a
   snapshot without them starting again and a tic's second keeping the landing and the view the first
   told.

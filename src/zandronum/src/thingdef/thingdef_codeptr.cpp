@@ -3608,6 +3608,8 @@ DEFINE_ACTION_FUNCTION_PARAMS(AActor, A_SpawnItemEx)
 			mo->velz = zvel;
 		}
 		mo->angle = Angle;
+		// [Kaori-Chani] A player's missile, nothing having checked that it fits.
+		zx::netsnapshot::PlanMissileRun(mo);
 
 		// [BB] If we're the server and the spawn was not blocked, tell clients to spawn the item
 		if ( res && (NETWORK_GetState( ) == NETSTATE_SERVER) )

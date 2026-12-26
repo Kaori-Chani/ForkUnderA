@@ -96,6 +96,8 @@
 #include "s_sndseq.h"	// [Kaori-Chani] SN_CheckSequence, for the probe below
 #include "network/netcommand.h"
 #include "features/net-snapshot/capture.h"
+#include "features/net-snapshot/computation/missilerun_compute.h"	// [Kaori-Chani] a flight's tics
+#include "features/net-snapshot/missilerun.h"	// [Kaori-Chani] ActorTic
 #include "features/net-snapshot/report.h"	// the report this file keeps the counters for
 #include "m_misc.h"	// M_GetFuaUserPath, the folder the module writes in
 #include "cmdlib.h"	// CreatePath, which makes it
@@ -279,6 +281,17 @@ static BYTE* g_prevPresent = NULL;
 // them, outside SnapEntityState as the shooter is.
 static SnapVelFrac * g_velFracAtId = NULL;
 static BYTE * g_hasVelFrac = NULL;
+
+// [Kaori-Chani] A missile run through its shooter's lag: its muzzle, the tic it stands as fired in
+// and the one it died in, -1 while it flies; compared, not dereferenced.
+struct SnapFlightAt
+{
+	const AActor*	pActor;
+	fixed_t			muzzle[3];
+	int				fired;
+	int				ended;
+};
+static SnapFlightAt g_flightAt[SNAP_MAXID];
 
 // [Kaori-Chani] Each id's flag words at the last capture, which FLAGS writes.
 static SnapFlagWords * g_flagWords = NULL;
@@ -505,21 +518,74 @@ void zx::netsnapshot::NoteStateEntry( const AActor *pActor, bool bSpawn )
 	if ((g_bNoteEntries == false) || (pActor->NetID == 0) || (pActor->NetID >= SNAP_MAXID))
 		return;
 	SnapEntryNote& n = g_entryNotes[pActor->NetID];
+	// [Kaori-Chani] A missile's extra tic is the one it stands for (missilerun.h).
+	const int now = ActorTic(pActor);
 	if (bSpawn || (n.pActor != pActor))
 	{
 		n.pActor = pActor;
-		n.spawnTic = bSpawn ? gametic : -1;
+		n.spawnTic = bSpawn ? now : -1;
 		n.pHead = NULL;
+		g_flightAt[pActor->NetID].pActor = NULL;
 	}
 	// [Kaori-Chani] A state its last one's chain doesn't reach is a branch's, the head (c44d15).
 	else if ((n.pState != NULL) && (snap_ChainReaches(const_cast<FState*>(n.pState),
 		pActor->state) == false))
 	{
 		n.pHead = pActor->state;
-		n.headTic = gametic;
+		n.headTic = now;
 	}
 	n.pState = pActor->state;
-	n.tic = gametic;
+	n.tic = now;
+}
+
+void zx::netsnapshot::NoteRunStarted( const AActor *pMissile, const fixed_t muzzle[3], int tics )
+{
+	if ((g_bNoteEntries == false) || (pMissile->NetID == 0) || (pMissile->NetID >= SNAP_MAXID))
+		return;
+	SnapEntryNote& n = g_entryNotes[pMissile->NetID];
+	if (n.pActor != pMissile)
+		return;
+	n.tic -= tics;
+	n.headTic -= tics;
+	n.spawnTic -= (n.spawnTic >= 0) ? tics : 0;
+	SnapFlightAt& f = g_flightAt[pMissile->NetID];
+	f.pActor = pMissile;
+	for (int a = 0; a < 3; ++a)
+		f.muzzle[a] = muzzle[a];
+	f.fired = ComputeRunFiredTic(gametic, tics);
+	f.ended = -1;
+}
+
+void zx::netsnapshot::NoteRunEnded( const AActor *pMissile, int step, int later )
+{
+	if ((pMissile->NetID >= SNAP_MAXID) || (g_flightAt[pMissile->NetID].pActor != pMissile))
+		return;
+	SnapFlightAt& f = g_flightAt[pMissile->NetID];
+	f.ended = f.fired + step - 1;
+	SnapEntryNote& n = g_entryNotes[pMissile->NetID];
+	n.tic += later;
+	n.headTic += later;
+}
+
+// [Kaori-Chani] The way a missile's enter tells from its muzzle to where it is, none told past the
+// horizon a spawn age is sent to; one that died the way to where it did.
+static void snap_CaptureFlight(const AActor* pActor, SnapVelFrac& to)
+{
+	SnapFlightAt& f = g_flightAt[pActor->NetID];
+	to.tics = 0;
+	to.from[0] = to.from[1] = to.from[2] = 0;
+	if (f.pActor != pActor)
+		return;
+	// [Kaori-Chani] A capture runs as the next tic starts, so the last one run is gametic's before.
+	const int last = gametic - 1;
+	if ((f.ended < 0) && ((pActor->flags & MF_MISSILE) == 0))
+		f.ended = last;
+	to.tics = (BYTE)ComputeFlightTics(f.fired, last, f.ended, SNAP_SPAWNAGE_HORIZON - 1);
+	if (to.tics == 0)
+		return;
+	const fixed_t at[3] = { pActor->x, pActor->y, pActor->z };
+	for (int a = 0; a < 3; ++a)
+		to.from[a] = ComputeFlightQuant((long long)f.muzzle[a] - (long long)at[a]);
 }
 
 // [Kaori-Chani] The tics a time freezer held, and each captured id's actor's exemption from it.
@@ -722,9 +788,10 @@ static void snap_CaptureActor(AActor* pActor, SnapEntityState& out)
 		vf.v[0] = QuantVelFrac(pActor->velx);
 		vf.v[1] = QuantVelFrac(pActor->vely);
 		vf.v[2] = QuantVelFrac(pActor->velz);
-		g_hasVelFrac[out.id] = ((pActor->flags & MF_MISSILE)
+		snap_CaptureFlight(pActor, vf);
+		g_hasVelFrac[out.id] = ((vf.tics != 0) || ((pActor->flags & MF_MISSILE)
 			&& SuppressesLegacy(pActor, SNAPLEGACY_EXISTENCE)
-			&& ((vf.v[0] != 0) || (vf.v[1] != 0) || (vf.v[2] != 0))) ? 1 : 0;
+			&& ((vf.v[0] != 0) || (vf.v[1] != 0) || (vf.v[2] != 0)))) ? 1 : 0;
 	}
 
 	if (out.effects != 0)
@@ -4117,7 +4184,7 @@ void zx::netsnapshot::JumpDrawScope::Open(const AActor* pSelf, const AActor* pOw
 			|| ((unsigned int)pSelf->NetID >= SNAP_MAXID))
 			return;
 		id = (unsigned int)pSelf->NetID;
-		tic = gametic;
+		tic = ActorTic(pSelf);
 	}
 	else if (MirrorDrawTic(pSelf, id, tic) == false)
 		return;
@@ -4207,7 +4274,7 @@ int zx::netsnapshot::TracerTic(const AActor* pSelf, int levelTime)
 	// [Kaori-Chani] The level clock's line names the actor's own net id, which a mirror may lack.
 	const unsigned int netid = (pSelf->NetID > 0) ? (unsigned int)pSelf->NetID : 0;
 	if (NETWORK_GetState() == NETSTATE_SERVER)
-		return snap_GateOn() ? snap_TracerLog("server", netid, gametic)
+		return snap_GateOn() ? snap_TracerLog("server", netid, ActorTic(pSelf))
 			: snap_TracerLog("level", netid, levelTime);
 	unsigned int id = 0;
 	int tic = 0;
@@ -5363,6 +5430,7 @@ void zx::netsnapshot::PropForget()
 	memset(g_fadeTrack, 0, sizeof(g_fadeTrack));
 	memset(g_ageTrack, 0, sizeof(g_ageTrack));
 	memset(g_entryNotes, 0, sizeof(g_entryNotes));
+	memset(g_flightAt, 0, sizeof(g_flightAt));
 	g_propMemberValues.Clear();
 	g_propMarkedIds.Clear();
 	g_propLive = 0;

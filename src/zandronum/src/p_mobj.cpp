@@ -103,6 +103,7 @@
 #include "features/net-session/netrole.h"
 #include "features/net-snapshot/capture.h"   // [Kaori-Chani] the snapshot path's server side
 #include "features/net-snapshot/ghostactor.h"   // [Kaori-Chani] a mirror's own spawns
+#include "features/net-snapshot/missilerun.h"	// [Kaori-Chani] MissileLaunch
 #include "features/net-snapshot/missilelog.h"   // [Kaori-Chani] fua_missile_report
 #include "features/net-replication/actorstate.h"   // [rc4l] SendFloorClip, SendPuff, SendBlockedStop
 #include "cooperative.h"
@@ -8239,6 +8240,8 @@ bool P_CheckMissileSpawn (AActor* th, fixed_t maxdist, bool bExplode, bool bClie
 	}
 
 	zx::netsnapshot::NoteMissileFired (th);
+	// [Kaori-Chani] A player's missile leaves among the others as its shooter's screen had them.
+	const zx::netsnapshot::MissileLaunch launch (th);
 	FCheckPosition tm(!!(th->flags2 & MF2_RIP));
 
 	// killough 8/12/98: for non-missile objects (e.g. grenades)

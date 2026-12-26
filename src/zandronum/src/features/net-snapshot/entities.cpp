@@ -34,6 +34,7 @@
 #include "features/net-snapshot/computation/drawntic_compute.h"	// [Kaori-Chani] players' places
 #include "features/net-snapshot/computation/lead_compute.h"	// [Kaori-Chani] and a tic on
 #include "features/net-snapshot/computation/teleport_compute.h"	// [Kaori-Chani] a place landed at
+#include "features/net-snapshot/computation/missilerun_compute.h"	// [Kaori-Chani] flights
 #include "features/net-snapshot/entities.h"
 #include "features/net-snapshot/capture.h"	// NowMS, the clock the arrival is on
 #include "features/net-snapshot/record.h"
@@ -131,6 +132,8 @@ struct SnapGhost
 	fixed_t			exactVel[3];
 	bool			haveExactVel;
 	bool			exactVelFresh;
+	// [Kaori-Chani] And its flight from its muzzle, 0 tics for none.
+	SnapGhostFlight	flight;
 
 	// The frame that last wrote each group, which an older record leaves
 	// alone; a leave sets all seven.
@@ -1268,7 +1271,7 @@ unsigned int zx::netsnapshot::ExportBaseline(BYTE * pOut, unsigned int maxBytes,
 			
 			const SnapGhostSample & newest = g.hist[g.head];
 			// [Kaori-Chani] The exact velocity on each axis whose step still holds it.
-			SnapVelFrac frac;
+			SnapVelFrac frac = SnapVelFrac();
 			const SWORD steps[3] = { newest.state.qvx, newest.state.qvy, newest.state.qvz };
 			bool anyFrac = false;
 			for (unsigned int k = 0; k < 3; ++k)
@@ -1526,6 +1529,16 @@ bool zx::netsnapshot::TakeGhostExactVelocity(unsigned int id, fixed_t& vx, fixed
 	return true;
 }
 
+bool zx::netsnapshot::TakeGhostFlight(unsigned int id, SnapGhostFlight& out)
+{
+	if ((id >= SNAP_MAXID) || (g_ghosts == NULL) || (g_ghosts[id].present == false)
+		|| (g_ghosts[id].flight.tics == 0))
+		return false;
+	out = g_ghosts[id].flight;
+	g_ghosts[id].flight.tics = 0;
+	return true;
+}
+
 void zx::netsnapshot::GhostTargetResolved(unsigned int id)
 {
 	if ((g_ghosts != NULL) && (id < SNAP_MAXID))
@@ -1575,6 +1588,21 @@ bool zx::netsnapshot::GhostFade(unsigned int id, SnapFade& out)
 	out.tic = st.fadeTic;
 	out.alpha = st.fadeAlpha;
 	return out.kind != kSnapFadeNone;
+}
+
+// [Kaori-Chani] A missile's flight off its enter, none where it carries none, its first tic the one
+// its spawn age dates its spawn to.
+static void clent_TakeFlight(SnapGhost& g, const SnapEntityState& st, const SnapVelFrac& frac,
+	int gameTic)
+{
+	g.flight.tics = frac.tics;
+	g.flight.origin = gameTic - (int)st.spawnAge;
+	g.flight.bEnded = frac.tics < st.spawnAge;
+	g.flight.told[0] = DequantPos(st.qx);
+	g.flight.told[1] = DequantPos(st.qy);
+	g.flight.told[2] = DequantPos(st.qz);
+	for (int a = 0; a < 3; ++a)
+		g.flight.muzzle[a] = g.flight.told[a] + fixed_t::FromRaw(ComputeFlightRaw(frac.from[a]));
 }
 
 // [Kaori-Chani] A ghost's target, a monster's from its record or else the shooter from its enter's
@@ -2373,10 +2401,11 @@ unsigned int zx::netsnapshot::ApplyDelta(const BYTE* pData, unsigned int size,
 		// parse would misalign.
 		if ((((fullMask & SNAPGRP_EXACTVEL) != 0)
 			&& ((entering == false) || ((mask & SNAPGRP_VELMISC) == 0)))
-			|| (((fullMask & SNAPGRP_SPAWNAGE) != 0) && (entering == false)))
+			|| (((fullMask & SNAPGRP_SPAWNAGE) != 0) && (entering == false))
+			|| ((fullMask & (SNAPGRP_FLIGHT | SNAPGRP_EXACTVEL)) == SNAPGRP_FLIGHT))
 		{
 			clent_SetError(pszError, errorLen, errors,
-				"velocity remainders or a spawn age off an enter for id %u", id, 0);
+				"velocity remainders, a spawn age or a flight off an enter for id %u", id, 0);
 			++errors;
 			return errors;
 		}
@@ -2487,6 +2516,17 @@ unsigned int zx::netsnapshot::ApplyDelta(const BYTE* pData, unsigned int size,
 						}
 						off += SNAP_ENTER_SPAWNAGE_BYTES;
 					}
+					if (fullMask & SNAPGRP_FLIGHT)
+					{
+						if (off + SNAP_ENTER_FLIGHT_BYTES > size)
+						{
+							clent_SetError(pszError, errorLen, errors, "truncated flight for id %u",
+								id, 0);
+							++errors;
+							return errors;
+						}
+						off += SNAP_ENTER_FLIGHT_BYTES;
+					}
 				}
 				if (fullMask & SNAPGRP_HEAD)
 				{
@@ -2533,7 +2573,7 @@ unsigned int zx::netsnapshot::ApplyDelta(const BYTE* pData, unsigned int size,
 		SnapEntityState st;
 		WORD targetId = 0;
 		BYTE targetGen = 0;
-		SnapVelFrac frac;
+		SnapVelFrac frac = SnapVelFrac();
 		const bool hasFrac = (fullMask & SNAPGRP_EXACTVEL) != 0;
 
 		if (entering)
@@ -2586,6 +2626,16 @@ unsigned int zx::netsnapshot::ApplyDelta(const BYTE* pData, unsigned int size,
 				}
 				st.spawnAge = pData[off];
 				off += SNAP_ENTER_SPAWNAGE_BYTES;
+			}
+			if (fullMask & SNAPGRP_FLIGHT)
+			{
+				if (!ReadFlight(pData + off, size - off, frac))
+				{
+					clent_SetError(pszError, errorLen, errors, "truncated flight for id %u", id, 0);
+					++errors;
+					return errors;
+				}
+				off += SNAP_ENTER_FLIGHT_BYTES;
 			}
 		}
 		else
@@ -2732,6 +2782,7 @@ unsigned int zx::netsnapshot::ApplyDelta(const BYTE* pData, unsigned int size,
 			// [Kaori-Chani] The exact velocity, each step its remainder completes, for the mirror.
 			g.haveExactVel = hasFrac;
 			g.exactVelFresh = hasFrac;
+			clent_TakeFlight(g, st, frac, gameTic);
 			if (hasFrac)
 			{
 				g.exactVel[0] = VelFromWire(st.qvx, frac.v[0]);

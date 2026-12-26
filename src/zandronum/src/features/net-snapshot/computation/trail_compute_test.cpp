@@ -164,6 +164,8 @@ TEST(SnapshotTrail, SmokeOverSeveralTicsMarksEach)
 	EXPECT_EQ((1u << 1) | (1u << 5), s.due);
 	EXPECT_EQ(0xFFu, ComputeSmokeTics(0, 1, 20).due);
 	EXPECT_EQ(8, ComputeSmokeTics(0, 1, 20).tics);
+	EXPECT_EQ(20, ComputeSmokeTics(0, 1, 20, SNAP_FLIGHT_TICS).tics) << "one that slides";
+	EXPECT_EQ(0xFFFFFFFFu, ComputeSmokeTics(0, 1, 40, SNAP_FLIGHT_TICS).due);
 	EXPECT_EQ(1, ComputeSmokeTics(0, 4, 0).tics);
 	const SnapSmokeTics none = ComputeSmokeTics(3, 0, 4);
 	EXPECT_EQ(3, none.counter);
@@ -218,4 +220,14 @@ TEST(SnapshotTrail, GrenadeSmokeIsTwoRadiiBackAndUp)
 	ComputeGrenadeSmokeAt(start, north, 5.0 * F, 8.0 * F, 3, 255, at);
 	EXPECT_NEAR(100.0 * F + 3072.0, at[0], 1e-6);
 	EXPECT_NEAR(40.0 * F + 261120.0, at[1], 1e-6);
+}
+
+// [Kaori-Chani] An advance as long as twelve tics' travel is a correction of a mirror on its path,
+// and a slide's from its muzzle where that many are allowed.
+TEST(SnapshotTrail, ASlidesAdvanceIsNoCorrection)
+{
+	EXPECT_TRUE(ComputeTrailCorrection(1200.0, 100.0 / 8.0, 12));
+	EXPECT_FALSE(ComputeTrailCorrection(1200.0, 100.0 / 8.0, 12, SNAP_FLIGHT_TICS));
+	EXPECT_EQ(0u, ComputeTrailPoints(true, 1200.0, 100.0 / 8.0, 0.0, 12).count);
+	EXPECT_EQ(96u, ComputeTrailPoints(true, 1200.0, 100.0 / 8.0, 0.0, 12, SNAP_FLIGHT_TICS).count);
 }

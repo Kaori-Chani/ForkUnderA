@@ -230,6 +230,10 @@ Legacy suppression (see [Gating legacy](design.md#gating-legacy)):
   (`ComputeNotedSince`).
   A state its last note's chain doesn't reach through zero-tic states is a branch's, noted as
   the actor's chain head and its tic until its next spawn (c44d15).
+- `NoteRunStarted`, `NoteRunEnded`: a missile run through its shooter's lag
+  ([missilerun.md](missilerun.md)) dated as if fired that many tics ago, its muzzle kept for its
+  enter's flight (`snap_CaptureFlight`), and the extra tic it died in, its death's entry put on to
+  the present. `ActorTic` dates what it enters within those tics.
 - `NoteDeathEntry`: on the server, the death entry `P_ExplodeMissile` takes for a missile
   (`ComputeDeathEntry`: Death, Death.Extreme, Crash or the burrow's dead end), kept by id with the
   actor, so a later occupant reads none; the capture puts it in a non-player's misc bits 13-14.
@@ -478,8 +482,9 @@ Mirror spawns (the client reads these too):
   (`SNAP_PROPS3_SHOOTER`), as does a species off the class's (`SNAP_PROPS3_SPECIES`).
 - `EnterVelFrac`: a missile's velocity remainders (`QuantVelFrac`) the capture holds for its
   enter, where `SuppressesLegacy` stops its spawn at existence, which sent the exact velocity, and
-  only when one is nonzero; NULL otherwise. The per-client emitter attaches them to every enter it
-  writes for the id, a late joiner's and a re-sent one's too, from the newest capture.
+  only when one is nonzero, or it has a flight to tell; NULL otherwise. The per-client emitter
+  attaches them to every enter it writes for the id, a late joiner's and a re-sent one's too, from
+  the newest capture.
 
 The module's own files:
 - `SnapFilePath`, `SnapFileFind`, `SnapFileNameBad`: a name resolved inside

@@ -46,9 +46,13 @@ G_HEAD = 1 << 19
 G_FUAINDEX = 1 << 20
 # [Doruk-Aksoy] An actor's synced data keys, the third byte's bit 5, from v51: after every other group.
 G_SYNCKEYS = 1 << 21
+# [Kaori-Chani] A missile's flight from its muzzle, the third byte's bit 6, from v52: after an
+# enter's spawn age, only with EXACTVEL.
+G_FLIGHT = 1 << 22
 EXT_KNOWN = (G_ENTER | G_HEALTH | G_TID | G_FLAGS | G_SIZE | G_FLOORCLIP | G_EXT2
              | G_TARGET)
-EXT2_KNOWN = G_EXACTVEL | G_FADE | G_SPAWNAGE | G_HEAD | G_FUAINDEX | G_SYNCKEYS
+EXT2_KNOWN = (G_EXACTVEL | G_FADE | G_SPAWNAGE | G_HEAD | G_FUAINDEX | G_SYNCKEYS
+              | G_FLIGHT)
 GROUPMASK = (G_POS | G_POSZ | G_ANG | G_VELMISC | G_APPEAR | G_RENDER | G_HEALTH | G_TID
              | G_FLAGS | G_SIZE | G_FLOORCLIP | G_TARGET | G_FADE | G_FUAINDEX
              | G_SYNCKEYS)
@@ -227,7 +231,7 @@ IDGAP_MAXBYTES = 3
 REC_IDBYTES_RAW = 2
 
 # The wire version these tables describe, which both readers require.
-WIRE_VERSION = 51
+WIRE_VERSION = 52
 # [Kaori-Chani] The first wire version whose mask may take a second byte.
 WIRE_MASKEXT = 36
 # [Kaori-Chani] The first wire version whose second mask byte may carry TARGET.
@@ -240,6 +244,8 @@ WIRE_HEAD = 45
 WIRE_FUAINDEX = 50
 # [Doruk-Aksoy] The first wire version whose third mask byte may carry G_SYNCKEYS.
 WIRE_SYNCKEYS = 51
+# [Kaori-Chani] The first wire version whose third mask byte may carry G_FLIGHT.
+WIRE_FLIGHT = 52
 # [Kaori-Chani] The first wire version whose enters and TARGET put a generation after each net id.
 WIRE_GEN = 46
 GEN_BYTES = 1
@@ -261,8 +267,9 @@ GEN_BYTES = 1
 # weapon has jumped, an event type each.
 # [Doruk-Aksoy] v50 adds an actor index, a mask bit no older writer sets.
 # [Doruk-Aksoy] v51 adds the synced keys, a mask bit no older writer sets.
+# [Kaori-Chani] v52 adds a missile's flight, a mask bit no older writer sets.
 WIRE_READABLE = (32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
-                 48, 49, 50, 51)
+                 48, 49, 50, 51, 52)
 # [Kaori-Chani] The length byte that says two bytes of length follow, from v39.
 EVLEN_WIDE = 255
 
@@ -270,6 +277,8 @@ EVLEN_WIDE = 255
 def csnap_wire(ver):
     """The wire version of a .csnap's payloads, which carry none of their own, as
     CsnapStreamVersion in record.h gives it."""
+    if ver >= 36:
+        return 52
     if ver >= 35:
         return 51
     if ver >= 34:
@@ -309,6 +318,8 @@ CLASS_MASK = 0x7FFF
 ENTER_VELFRAC_BYTES = 6
 # [Kaori-Chani] An enter's spawn age, after its remainders, from v42.
 ENTER_SPAWNAGE_BYTES = 1
+# [Kaori-Chani] A missile's flight, three words and the tics, after its spawn age, from v52.
+ENTER_FLIGHT_BYTES = 7
 # [Kaori-Chani] A record's chain head, a qstate word and an age byte, after an enter's bytes, v45.
 RECORD_HEAD_BYTES = 3
 
@@ -746,6 +757,9 @@ def walk(buf, on_record=None, on_error=None, frame=NARROW, wire=WIRE_VERSION):
         if (full & G_SPAWNAGE) and not (full & G_ENTER):
             err("a spawn age off an enter for id %d" % eid)
             return errors + 1
+        if (full & G_FLIGHT) and not (full & G_EXACTVEL):
+            err("a flight without velocity remainders for id %d" % eid)
+            return errors + 1
         # [Kaori-Chani] A head is its APPEAR's chain's, so on another record the writer erred.
         if (full & G_HEAD) and not (mask & G_APPEAR):
             err("a head off an APPEAR for id %d" % eid)
@@ -783,6 +797,11 @@ def walk(buf, on_record=None, on_error=None, frame=NARROW, wire=WIRE_VERSION):
                     err("truncated spawn age for id %d" % eid)
                     return errors + 1
                 off += ENTER_SPAWNAGE_BYTES
+            if full & G_FLIGHT:
+                if off + ENTER_FLIGHT_BYTES > n:
+                    err("truncated flight for id %d" % eid)
+                    return errors + 1
+                off += ENTER_FLIGHT_BYTES
         if full & G_HEAD:
             if off + RECORD_HEAD_BYTES > n:
                 err("truncated head for id %d" % eid)
@@ -888,6 +907,7 @@ def verify_header(path, csnap_read=None):
                      ('SNAP_GRPB_SYNCKEYS_VALUE', SYNCKEYS_VALUE),
                      ('SNAP_ENTER_VELFRAC_BYTES', ENTER_VELFRAC_BYTES),
                      ('SNAP_ENTER_SPAWNAGE_BYTES', ENTER_SPAWNAGE_BYTES),
+                     ('SNAP_ENTER_FLIGHT_BYTES', ENTER_FLIGHT_BYTES),
                      ('SNAP_RECORD_HEAD_BYTES', RECORD_HEAD_BYTES)):
         got = define(nm)
         if got != want:
@@ -961,7 +981,7 @@ def verify_header(path, csnap_read=None):
                      ('FLOORCLIP', G_FLOORCLIP), ('EXACTVEL', G_EXACTVEL),
                      ('TARGET', G_TARGET), ('EXT2', G_EXT2), ('FADE', G_FADE),
                      ('HEAD', G_HEAD), ('FUAINDEX', G_FUAINDEX),
-                     ('SYNCKEYS', G_SYNCKEYS)):
+                     ('SYNCKEYS', G_SYNCKEYS), ('FLIGHT', G_FLIGHT)):
         m = re.search(r'SNAPGRP_' + nm + r'\s*=\s*1 << (\d+)', src)
         if m and (1 << int(m.group(1))) != want:
             bad.append('  bit SNAPGRP_%s: header %d, decoder %d'

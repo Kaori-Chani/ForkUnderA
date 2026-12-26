@@ -78,6 +78,12 @@ void NoteMissileFired(AActor* pMissile)
 		g_bodies.push_back(pMissile);
 }
 
+void NoteMissileCut()
+{
+	if (g_bOn)
+		++g_log.cutShort;
+}
+
 void NoteMissileEnded(AActor* pMissile, const AActor* pHit)
 {
 	if ((g_bOn == false) || (NETWORK_GetState() != NETSTATE_SERVER))

@@ -145,6 +145,11 @@ void NoteDeathEntry( AActor *pMissile, FState *pNext );
 // spawn (bSpawn), which a capture once per SERVER_Tick dates its ages from (c44d10).
 void NoteStateEntry( const AActor *pActor, bool bSpawn = false );
 
+// [Kaori-Chani] A player's missile about to run `tics` extra tics from `muzzle`, as if fired that
+// long ago, and the extra tic it died in, its death put `later` tics on (missilerun.h).
+void NoteRunStarted( const AActor *pMissile, const fixed_t muzzle[3], int tics );
+void NoteRunEnded( const AActor *pMissile, int step, int later );
+
 // [Kaori-Chani] A fade's alpha, sent every tic and held by the render word's 63rds, unmarked.
 void ForgetAlphaMark( const AActor *pActor );
 

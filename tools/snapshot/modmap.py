@@ -85,7 +85,8 @@ COLUMNS = [
             'boxplane_compute', 'teleport_compute', 'mirrorcheck_compute', 'detour_compute',
             'generation_compute', 'segtime_compute', 'freeze_compute',
             'drawntic_compute', 'stand_compute', 'watchplay_compute',
-            'shownlog_compute', 'lead_compute', 'missilelog_compute')
+            'shownlog_compute', 'lead_compute', 'missilelog_compute',
+            'missilerun_compute')
     ] + [
         # [Doruk-Aksoy] Header-only: a template over clienttrack's pending frames.
         ('inflight_compute.h', [COMP + '/inflight_compute.h']),
