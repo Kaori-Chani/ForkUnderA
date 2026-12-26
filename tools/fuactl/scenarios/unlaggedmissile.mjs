@@ -12,6 +12,8 @@
 // its states spawn and its trail, from the muzzle to the hit, with no gap. Fast projectiles and a
 // rocket fly a long row as well, whose trail goes on from those tics into the present. No viewer
 // first sees a missile away from its muzzle, nor off the server's path once its slide is done.
+// [Kaori-Chani] A missile the server destroys as it hits is judged the same: one with no Death, and
+// one whose Death is a zero-tic state that spawns a marker the server leaves to each client.
 //
 // usage:  node scenarios/unlaggedmissile.mjs
 import { UdmfMap, wad, mapLumps, pk3 } from "../src/udmf.mjs";
@@ -32,7 +34,13 @@ export const MISSILE_RADIUS = 8, PLAYER_RADIUS = 16, HEIGHT = 56;
 // within the extra tics and LONG ones past them.
 export const NEAR = 3, LONG = 14;
 export const ROWS = [...SPEEDS.map((speed) => ({ kind: "Near", speed, tics: NEAR })),
-  ...[20, 80, 100, 180].map((speed) => ({ kind: "Long", speed, tics: LONG }))];
+  ...[20, 80, 100, 180].map((speed) => ({ kind: "Long", speed, tics: LONG })),
+  ...[40, 100].map((speed) => ({ kind: "Vanish", speed, tics: NEAR })),
+  ...[40, 100].map((speed) => ({ kind: "Bare", speed, tics: NEAR })),
+  { kind: "Gone", speed: 40, tics: LONG }];
+// [Kaori-Chani] The kinds whose Death is one zero-tic state, a near row's and a long one's, and the
+// kind with none.
+export const ZERO_DEATHS = ["Vanish", "Gone"], NO_DEATH = "Bare";
 export const PASSES = 2, ROW_GAP = 48, ROW_Y = 64, SHOOTER_X = 256;
 // [Kaori-Chani] The tics a row waits, its players just put there, before and after its shot.
 export const SETTLE = 30, AFTER = 15;
@@ -61,23 +69,28 @@ export const SLIDE_TICS = 8, PATH_TICS = 0.5, PATH_SLACK = 8;
 // [Kaori-Chani] Units a mark or a puff may stand past where its step leaves it.
 export const TRAIL_SLACK = 6;
 export const MARK = "ZxShotMark", TRAIL = "ZxShotTrail", SMOKE = "ZxShotSmoke", LASTS = 3500;
+export const DEATH_MARK = "ZxShotDeath";
 
 const stock = (speed) => (speed >= FAST ? "FastProjectile" : null);
 export const shotName = (kind, speed) => `Zx${kind}${speed}`;
 export const soundOf = (kind, speed) => `zx/${kind.toLowerCase()}${speed}`;
 const lumpOf = (kind, speed) => `ZX${kind[0]}S${speed}`.toUpperCase();
 
+const marks = (name) => ` A_SpawnItemEx("${name}", 0, 0, 0, 0, 0, 0, 0, `
+  + "SXF_NOCHECKPOSITION | SXF_CLIENTSIDE)";
+const deathOf = (kind) => (kind === NO_DEATH) ? "" : `  Death:\n${ZERO_DEATHS.includes(kind)
+  ? `    TNT1 A 0${marks(DEATH_MARK)}` : "    MISL B 8 Bright"}\n    Stop\n`;
+
 // [Kaori-Chani] A plain one for the strafing line, and a row's with its sound, the mark its spawn
 // state makes a tic and the trail its engine does, a fast projectile's or a rocket's.
 export function shotDecorate(kind, speed) {
   const fast = stock(speed), row = kind !== "Fly";
   const trail = !row ? "" : fast ? `  MissileType "${TRAIL}"\n` : "  +ROCKETTRAIL\n";
-  const mark = row ? ` A_SpawnItemEx("${MARK}", 0, 0, 0, 0, 0, 0, 0, `
-    + "SXF_NOCHECKPOSITION | SXF_CLIENTSIDE)" : "";
+  const mark = row ? marks(MARK) : "";
   return `Actor ${shotName(kind, speed)}${fast ? ` : ${fast}` : ""}\n{\n  Projectile\n`
     + `  Radius ${MISSILE_RADIUS}\n  Height 8\n  Speed ${speed}\n  Damage 0\n${trail}`
     + `${row ? `  SeeSound "${soundOf(kind, speed)}"\n` : ""}  States\n  {\n  Spawn:\n`
-    + `    MISL A 1 Bright${mark}\n    Loop\n  Death:\n    MISL B 8 Bright\n    Stop\n  }\n}\n`;
+    + `    MISL A 1 Bright${mark}\n    Loop\n${deathOf(kind)}  }\n}\n`;
 }
 const lasting = (name, replaces = "") => `Actor ${name}${replaces}\n{\n  +CLIENTSIDEONLY\n`
   + `  +NOINTERACTION\n  States\n  {\n  Spawn:\n    TNT1 A ${LASTS}\n    Stop\n  }\n}\n`;
@@ -97,7 +110,7 @@ export const passStates = (pass) => ROWS.map((r, k) => `    TNT1 A ${SETTLE} ACS
 
 export const DECORATE = [
   ...SPEEDS.map((s) => shotDecorate("Fly", s)), ...ROWS.map((r) => shotDecorate(r.kind, r.speed)),
-  lasting(MARK), lasting(TRAIL), lasting(SMOKE, " replaces RocketSmokeTrail"),
+  lasting(MARK), lasting(TRAIL), lasting(DEATH_MARK), lasting(SMOKE, " replaces RocketSmokeTrail"),
   weapon(FLIGHTS, `${SPEEDS.map((s) => shoots(SHOT_GAP, shotName("Fly", s))).join("")}`
     + "    TNT1 A 0 A_ReFire\n"),
   weapon(ROWGUN, passStates(0), passStates(1))].join("\n");
@@ -144,8 +157,8 @@ export function buildMissileMap() {
   () => ({ side: { texturemiddle: "STARTAN2" } }));
   m.thing({ x: SHOOTER_X, y: LINE_Y, angle: 0, type: 1 });
   m.thing({ x: SHOOTER_X + FAR, y: LINE_Y, angle: 180, type: 2 });
-  m.thing({ x: 64, y: 500, angle: 0, type: 3 });
-  m.thing({ x: 64, y: 700, angle: 0, type: 4 });
+  m.thing({ x: 64, y: 650, angle: 0, type: 3 });
+  m.thing({ x: 64, y: 850, angle: 0, type: 4 });
   return m;
 }
 
@@ -295,7 +308,8 @@ export function openIn(xs, { from, to, step, slack = TRAIL_SLACK, gap: least = s
 }
 
 // [Kaori-Chani] One viewer's row: the marks its spawn state makes, one a tic from its first, its
-// trail, eight a tic or a puff every fourth, and its spawn sound; `rows` the viewer's actors.
+// trail, eight a tic or a puff every fourth, its spawn sound, and a zero-tic Death's marker, once
+// and within a tic's flight of the hit; `rows` the viewer's actors.
 export function rowFaults(shot, { kind, speed, y }, rows, heard) {
   const on = (cls) => rows.filter((r) => (r.c === cls) && (Math.abs(r.y - y) < ROW_GAP / 2))
     .map((r) => r.x);
@@ -311,21 +325,28 @@ export function rowFaults(shot, { kind, speed, y }, rows, heard) {
     return open ? [`${name}'s ${what}: ${open}`] : [];
   });
   if (!heard.has(soundOf(kind, speed))) faults.push(`${name} made no spawn sound`);
+  if (ZERO_DEATHS.includes(kind)) {
+    const at = on(DEATH_MARK), off = Math.max(0, ...at.map((x) => Math.abs(x - way.to)));
+    if (at.length !== 1) faults.push(`${name}'s Death left ${at.length} markers, not 1`);
+    else if (off > speed + TRAIL_SLACK) {
+      faults.push(`${name}'s Death left its marker ${off.toFixed(0)} units from the hit`);
+    }
+  }
   return faults;
 }
 
 // [Kaori-Chani] The server's part of a row: its shot hit the target, a near one's within the tic it
 // was fired in, which is within its extra tics, and a long one's after.
-export function rowHitFaults(shot, { kind, speed }, target) {
+export function rowHitFaults(shot, { kind, speed, tics }, target) {
   const name = `the ${kind.toLowerCase()} row of speed ${speed}`;
   if (!shot) return [`${name} was never shot`];
   if ((shot.hit !== target) || !shot.end) return [`${name}'s missile didn't hit the target`];
   const within = shot.end[0] === shot.tic;
-  if ((kind === "Near") && !within) {
+  if ((tics === NEAR) && !within) {
     return [`${name}'s hit came ${shot.end[0] - shot.tic} tics after its shot's, not in its extra `
       + "tics"];
   }
-  if ((kind === "Long") && within) return [`${name}'s hit came in its extra tics`];
+  if ((tics === LONG) && within) return [`${name}'s hit came in its extra tics`];
   return [];
 }
 

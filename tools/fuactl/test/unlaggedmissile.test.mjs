@@ -4,9 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SPEEDS, FAST, MISSILE_RADIUS, NEAR, LONG, ROWS, PASSES, ROW_GAP, SHOOTER_X, LINE_Y, FAR,
   RUN, LEG, SHOT_GAP, CYCLES, ROOM, CEILING, HEIGHT, ROW_SCRIPT, MARGIN, SLIDE_TICS, MARK, TRAIL,
-  SMOKE, DECORATE, SNDINFO, SCRIPTS, CONFIGS, shotDecorate, shotName, soundOf, passStates, rowY,
-  rowOf, buildMissileMap, buildMissilePk3, speedOf, placesOf, meeting, strafeFaults, shownFaults,
-  mirrorOf, pathOf, drawnFaults, openIn, rowFaults, rowHitFaults, soundsIn, verdict }
+  SMOKE, DEATH_MARK, DECORATE, SNDINFO, SCRIPTS, CONFIGS, shotDecorate, shotName, soundOf,
+  passStates, rowY, rowOf, buildMissileMap, buildMissilePk3, speedOf, placesOf, meeting,
+  strafeFaults, shownFaults, mirrorOf, pathOf, drawnFaults, openIn, rowFaults, rowHitFaults,
+  soundsIn, verdict }
   from "../scenarios/unlaggedmissile.mjs";
 
 // [Kaori-Chani] A shot east along y 0 from x 0 at `v`, its shooter drawing player 1 `back` behind.
@@ -37,7 +38,8 @@ test("a speed is a missile of its own, fast from 80 up, each row with its sound"
 
 test("a pass puts the players on each row and shoots it, near ones and long ones", () => {
   assert.deepEqual(ROWS.filter((r) => r.kind === "Near").map((r) => r.speed), SPEEDS);
-  assert.ok(ROWS.every((r) => r.tics === ((r.kind === "Near") ? NEAR : LONG)));
+  const long = ["Long", "Gone"];
+  assert.ok(ROWS.every((r) => r.tics === (long.includes(r.kind) ? LONG : NEAR)));
   assert.equal(rowOf(0).speed * rowOf(0).tics, 60, "60 units suit a speed of 20");
   const second = passStates(1);
   for (const [k, r] of ROWS.entries()) {
@@ -47,6 +49,19 @@ test("a pass puts the players on each row and shoots it, near ones and long ones
   const numbers = SCRIPTS.map((s) => s.number);
   assert.equal(new Set(numbers).size, numbers.length);
   assert.equal(numbers.filter((n) => n >= ROW_SCRIPT).length, ROWS.length * PASSES);
+});
+
+test("a row's missile dies in a timed state, a zero-tic one with a marker, or none", () => {
+  const timed = /Death:\n    MISL B 8 Bright\n    Stop/;
+  const zero = new RegExp(`Death:\\n    TNT1 A 0 A_SpawnItemEx\\("${DEATH_MARK}".*\\n    Stop`);
+  for (const kind of ["Fly", "Near", "Long"]) assert.match(shotDecorate(kind, 40), timed);
+  for (const kind of ["Vanish", "Gone"]) assert.match(shotDecorate(kind, 40), zero);
+  assert.ok(!shotDecorate("Bare", 40).includes("Death:"));
+  for (const kind of ["Vanish", "Bare"]) {
+    const speeds = ROWS.filter((r) => r.kind === kind).map((r) => r.speed);
+    assert.ok(speeds.some((s) => s < FAST) && speeds.some((s) => s >= FAST), "both sorts");
+  }
+  assert.match(DECORATE, new RegExp(`Actor ${DEATH_MARK}\\n{\\n  \\+CLIENTSIDEONLY`));
 });
 
 test("the map has room for every row, the strafing line and the target hung over it", () => {
@@ -175,6 +190,19 @@ test("a viewer's row has its marks, its trail and its sound, on its own line", (
     new Set([soundOf("Near", 20)])), []);
 });
 
+test("a zero-tic Death's marker stands once, by the hit, on every viewer", () => {
+  const k = ROWS.findIndex((r) => r.kind === "Vanish"), row = rowOf(k), v = row.speed;
+  const s = { ...shot(v), end: [100, 96, row.y, 36] }, heard = new Set([soundOf("Vanish", v)]);
+  const flown = [40, 80].map((x) => ({ c: MARK, x, y: row.y }));
+  const marker = (x) => ({ c: DEATH_MARK, x, y: row.y });
+  assert.deepEqual(rowFaults(s, row, [...flown, marker(96)], heard), []);
+  assert.match(rowFaults(s, row, flown, heard)[0], /vanish row of speed 40's Death left 0 markers/);
+  assert.match(rowFaults(s, row, [...flown, marker(96), marker(96)], heard)[0], /left 2 markers/);
+  assert.match(rowFaults(s, row, [...flown, marker(0)], heard)[0], /marker 96 units from the hit/);
+  const bare = new Set([soundOf("Bare", v)]);
+  assert.deepEqual(rowFaults(s, { ...row, kind: "Bare" }, flown, bare), []);
+});
+
 test("a near row is hit within its extra tics and a long one after them", () => {
   const near = rowOf(0), long = rowOf(SPEEDS.length);
   const end = (tic, hit = 1) => shot(20, 100, 5, { end: [tic, 36, 0, 36], hit });
@@ -182,6 +210,8 @@ test("a near row is hit within its extra tics and a long one after them", () => 
   assert.match(rowHitFaults(end(103), near, 1)[0], /came 3 tics after its shot's/);
   assert.deepEqual(rowHitFaults(end(103), long, 1), []);
   assert.match(rowHitFaults(end(100), long, 1)[0], /came in its extra tics/);
+  const vanish = ROWS.find((r) => r.kind === "Vanish");
+  assert.match(rowHitFaults(end(103), vanish, 1)[0], /vanish row of speed 40's hit came 3 tics/);
   assert.match(rowHitFaults(end(100, -1), near, 1)[0], /didn't hit the target/);
   assert.match(rowHitFaults(undefined, near, 1)[0], /never shot/);
 });
