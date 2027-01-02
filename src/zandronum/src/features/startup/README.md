@@ -17,7 +17,7 @@ A beat handles window messages without giving the game any input. A request to q
 - `win32/st_start.cpp`: `FBasicStartupScreen::Progress`, for the textures.
 - `thingdef/thingdef_parse.cpp`: `ParseDecorate`, for the actors.
 - `v_font.cpp`: `V_InitCustomFonts`, for the fonts.
-- `win32/i_input.cpp`: `I_PumpStartupWindow` and `I_KeepWindowAnswering`.
+- `win32/i_input.cpp`: `I_PumpStartupWindow`. A restart's beats use the renderer's `Fua_KeepWindowResponsive`.
 - `win32/i_main.cpp` and `win32/i_system.cpp`: `I_StartCPUClock` when the program starts, read by `CalculateCPUSpeed`, which used to stop the launch for 55 ms.
 
 The IWAD copies a launch no longer reads again are `features/iwad-registry`'s.

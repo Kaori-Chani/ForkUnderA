@@ -9,7 +9,7 @@
 
 #ifdef _WIN32
 void I_PumpStartupWindow();
-void I_KeepWindowAnswering();
+namespace zx { namespace hwrender { void Fua_KeepWindowResponsive(); }}   // [Kaori-Chani] features/hwrender/diligent/dgwin32.cpp
 #endif
 
 namespace {
@@ -30,7 +30,7 @@ void Beat(const char *work, unsigned done, unsigned total)
 	const BeatDue due = ComputeBeat(g_pulse, work, I_MSTime());
 	if (due.say && !g_restarting) Printf("%s\n", ComputeBeatLine(work, done, total).c_str());
 #ifdef _WIN32
-	if (due.pump) g_restarting ? I_KeepWindowAnswering() : I_PumpStartupWindow();
+	if (due.pump) g_restarting ? zx::hwrender::Fua_KeepWindowResponsive() : I_PumpStartupWindow();
 #endif
 }
 

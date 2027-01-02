@@ -29,6 +29,7 @@ DFrameBuffer *CreateBackendFrameBuffer(void *, int, int, int, int, bool) { retur
 int BackendPaletteBrightness() { return 0; }
 bool OpenBackendOutput(int, int) { return false; }
 void ForgetBackendWindow(void *) {}
+void Fua_KeepWindowResponsive() {}
 bool BackendKeepsWindow(void *) { return false; }
 bool RunAsGLHelper(int &) { return false; }
 void PrecompileUserShaders() {}

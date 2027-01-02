@@ -96,8 +96,6 @@ void *Fua_CreateBackendWindow(const char *title, int w, int h)
 	return (void *)child;
 }
 
-// [rc4l] The engine's own message pump does not service this window, so it would otherwise show as
-// "not responding" and never repaint. Called once per presented frame.
 // [rc4l] The swapchain follows the surface's size itself.
 bool Fua_BackendSurfaceSize(void *, int &, int &) { return false; }
 
@@ -110,14 +108,10 @@ bool Fua_BackendClientSize(void *window, int &w, int &h)
 	return true;
 }
 
-void Fua_PumpBackendWindow(void *hwnd)
+// [Kaori-Chani] The engine's pump reads the child window's messages with its own, and a read of this window alone had Windows count the engine's as not responding, so a frame only shows the thread is there.
+void Fua_PumpBackendWindow(void *)
 {
-	MSG msg;
-	while (PeekMessage(&msg, (HWND)hwnd, 0, 0, PM_REMOVE))
-	{
-		TranslateMessage(&msg);
-		DispatchMessage(&msg);
-	}
+	Fua_KeepWindowResponsive();
 }
 
 void Fua_KeepWindowResponsive()

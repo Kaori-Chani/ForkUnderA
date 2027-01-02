@@ -1000,13 +1000,6 @@ void I_PumpStartupWindow ()
 	}
 }
 
-// [Kaori-Chani] Called inside a restart's long loading steps, where the game is half torn down: Windows takes a look at the queue as an answer, and every message waits for the game.
-void I_KeepWindowAnswering ()
-{
-	MSG mess;
-	PeekMessage (&mess, NULL, 0, 0, PM_NOREMOVE);
-}
-
 //
 // I_StartTic
 //
