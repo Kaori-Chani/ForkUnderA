@@ -67,6 +67,12 @@ void RunResolve(std::vector<Task> tasks, int token)
 
 } // namespace
 
+int NextToken()
+{
+	static int token = 0;
+	return ++token;
+}
+
 bool Begin(const std::vector<Want> &wants, int token)
 {
 	// The rule, not a copy of it: computation/jobstate_compute, which the tests hold to.
@@ -83,8 +89,9 @@ bool Begin(const std::vector<Want> &wants, int token)
 		Task task;
 		task.key = wants[i].key;
 		task.md5 = wants[i].md5;
-		task.steps = zx::waddownload::PlanVerifiedCopy(wants[i].name.c_str(),
-			wants[i].md5.empty() ? NULL : wants[i].md5.c_str());
+		task.steps = !wants[i].copies.empty() ? zx::ComputeCopySteps(wants[i].copies)
+			: zx::waddownload::PlanVerifiedCopy(wants[i].name.c_str(),
+				wants[i].md5.empty() ? NULL : wants[i].md5.c_str());
 
 		tasks.push_back(task);
 	}

@@ -206,6 +206,7 @@ computation/iwadallow_compute.{h,cpp}       the legality gate                   
 computation/iwadsubstitute_compute.{h,cpp}  what Freedoom can stand in for         (+ _test.cpp)
 zx_filehash.{h,cpp}                         SHA-256 / MD5 of a file, streamed
 zx_wadsearch.{h,cpp}                        IWAD lookup matching the engine's own
+zx_resolvejob.{h,cpp}                       which copies on disk match a digest, read on a worker thread
 ```
 
 The transfer itself is `features/net/zx_httpfile.{h,cpp}` (+ `zx_httpfile_win.cpp`): WinHTTP on
@@ -220,6 +221,12 @@ no `Printf`, no CVARs, no `FString`, no wad tables. Everything it needs is snaps
 before it starts; everything it wants to say goes into a mutex-guarded queue that `Tick()` drains on
 the main thread. `Printf` off the main thread has already crashed this engine once — see
 `features/updater/zx_updater.h`.
+
+Comparing what is already on disk with a server's digests reads every byte of it, so that runs on a worker too,
+`zx_resolvejob`. It is one worker with more than one caller, each holding a token from `NextToken`: the menu's lists, and a
+join from the browser, whose game keeps running under a "Checking your files" line until the answer is in. If another screen
+cancels the run or takes the worker first, the join asks again (`server-browser/computation/joincheck_compute`). The
+`joincheck` scenario joins with a gigabyte wad on disk and fails on a build that reads it between two frames.
 
 ## Verifying mods, separately from licensing
 
@@ -313,5 +320,6 @@ path is still in `FileSearch.Directories` from the session that wrote it.
 
 - `d_main.cpp` — one line in `D_DoomLoop`: `zx::waddownload::Tick()`, beside the updater's.
 - `features/server-browser/zx_joinserver.cpp` — substitutes Freedoom for an IWAD you do not own,
-  starts a download when a join is still missing files, and resumes the join when it finishes.
+  has `zx_resolvejob` check the files you have, starts a download when a join is still missing some, and resumes the join when
+  it finishes.
 - `features/server-browser/zx_serverbrowsermenu.cpp` — the footer shows the transfer while it runs.

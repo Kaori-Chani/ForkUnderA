@@ -11334,8 +11334,7 @@ public:
 	// apply the other's answers -- the CUSTOM list's verdicts landing in the NEW tab's restore.
 	int NextVerifyToken( )
 	{
-		static int token = 0;
-		return ++token;
+		return zx::resolvejob::NextToken( );   // [Kaori-Chani] a join asks the same worker
 	}
 
 	int CustomVerifyEpoch( )

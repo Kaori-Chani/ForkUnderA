@@ -249,6 +249,18 @@ TEST(ComputeSamePath, OnePathSpelledTwoWays)
 	EXPECT_FALSE(ComputeSamePath("C:/x/a.wad", "C:/y/a.wad"));
 }
 
+TEST(ComputeCopySteps, EachCopyIsReadOnceInTheOrderFound)
+{
+	// [Kaori-Chani] One doom2.wad reached through two spellings of its folder is one file to read.
+	const std::vector<ResolveStep> steps = ComputeCopySteps({ "C:\\steam\\doom2.wad", "", "c:/steam/DOOM2.wad", "D:/wads/doom2.wad" });
+	ASSERT_EQ(2u, steps.size());
+	EXPECT_EQ("C:\\steam\\doom2.wad", steps[0].path);
+	EXPECT_EQ("D:/wads/doom2.wad", steps[1].path);
+	EXPECT_EQ(ResolveCheck::Hash, steps[0].check);
+	EXPECT_EQ(ResolveCheck::Hash, steps[1].check);
+	EXPECT_TRUE(ComputeCopySteps({}).empty());
+}
+
 TEST(ComputeJoinWadPick, TheVerifiedCopyWinsOverEarlierNamedOnes)
 {
 	// [Doruk-Aksoy] A WAD-folder copy with the server's digest beats a stale one earlier in the search paths.

@@ -8,9 +8,12 @@
 
 namespace zx { namespace startup {
 
-// [Doruk-Aksoy] The startup window is up from Begin to End; a beat outside them, such as a restart's, does nothing.
+// [Doruk-Aksoy] The startup window is up from Begin to End; a beat outside them does nothing.
 void Begin();
 void End();
+
+// [Kaori-Chani] A restart loads behind the game's own window from here to End, which its beats keep answering and say nothing in.
+void BeginRestart();
 
 // [Doruk-Aksoy] Called from the main thread for each item of a long step, `total` 0 when it is not known.
 void Beat(const char *work, unsigned done, unsigned total = 0);

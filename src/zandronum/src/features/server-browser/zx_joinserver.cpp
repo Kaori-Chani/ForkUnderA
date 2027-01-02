@@ -41,6 +41,7 @@
 #include "features/server-browser/zx_joinserver.h"
 #include "features/server-browser/computation/joinplan_compute.h"
 #include "features/server-browser/computation/joinrecheck_compute.h"
+#include "features/server-browser/computation/joincheck_compute.h"
 #include "features/server-browser/computation/joinsilence_compute.h"
 #include "features/server-browser/computation/joinlink_compute.h"
 #include "features/server-browser/computation/serverbrowser_compute.h"
@@ -52,12 +53,15 @@
 #include "features/updater/computation/promptpanel_compute.h"
 #include "i_system.h"
 #include "features/wad-download/computation/iwadsubstitute_compute.h"
-#include "features/wad-download/zx_filehash.h"
+#include "features/wad-download/computation/fileresolve_compute.h"
+#include "features/wad-download/zx_resolvejob.h"
 #include "features/wad-download/zx_wadsearch.h"
 #include "features/wad-folders/zx_wadfolders.h"
 #include "features/wad-download/zx_waddownload.h"
 #include "features/wadreload/zx_wadreload.h"
 #include "features/net-session/netrole.h"
+
+extern int restart;
 
 // [rc4l] Load Freedoom when the server's IWAD is a game you do not own. Only ever a fallback -- the
 // server's real IWAD wins whenever it can be found -- and only for the games Freedoom actually
@@ -71,21 +75,6 @@ CVAR( Bool, cl_fua_iwad_substitute, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG )
 
 namespace
 {
-
-// Hex digests differ only in case between sources -- ours are lowercase, a server's are whatever it
-// felt like. Compare them the way they are meant to be equal.
-bool join_HexEquals(const char *a, const std::string &b)
-{
-	size_t i = 0;
-	for (; ( a[i] != '\0' ) && ( i < b.size( )); ++i)
-	{
-		const char ca = (( a[i] >= 'A' ) && ( a[i] <= 'Z' )) ? char( a[i] - 'A' + 'a' ) : a[i];
-		const char cb = (( b[i] >= 'A' ) && ( b[i] <= 'Z' )) ? char( b[i] - 'A' + 'a' ) : b[i];
-		if (ca != cb)
-			return false;
-	}
-	return ( a[i] == '\0' ) && ( i == b.size( ));
-}
 
 // Everything the join needs, in the server's own spelling, held apart from the browser's row index.
 // It has to survive the download: a transfer takes minutes, and by the time it finishes the list may
@@ -116,6 +105,22 @@ struct JoinPlan
 
 JoinPlan g_pending;
 
+// [Kaori-Chani] The digest-checked copy of each file a join names, by the name it was asked under, "" when no copy matches.
+typedef std::map<std::string, std::string> VerifiedCopies;
+const char *const kIwadKey = "";
+
+// [Kaori-Chani] A join whose files are being read and compared on the resolver's thread, since a mod's hundreds of megabytes held the window for seconds.
+struct FileCheck
+{
+	JoinPlan plan;
+	bool mayDownload = false;
+	std::vector<zx::resolvejob::Want> wants;	// empty while no join waits
+	int token = -1;
+	int restarts = 0;
+};
+
+FileCheck g_check;
+
 std::vector<std::string> ServerPwadNames(LONG lServer)
 {
 	std::vector<std::string> out;
@@ -128,7 +133,16 @@ std::vector<std::string> ServerPwadNames(LONG lServer)
 	return out;
 }
 
-bool AttemptJoin(const JoinPlan &plan, bool mayDownload);
+void AttemptJoin(const JoinPlan &plan, bool mayDownload);
+bool FinishJoin(const JoinPlan &plan, bool mayDownload, const VerifiedCopies &verified);
+
+// [Kaori-Chani] Forgets a join still checking its files, for one the player has since turned from.
+void DropFileCheck()
+{
+	if (g_check.token >= 0)
+		zx::resolvejob::Cancel();
+	g_check = FileCheck();
+}
 
 // [rc4l] The resume that follows a finished download, held while the browser is asking the player
 // something they have to answer first.
@@ -235,11 +249,100 @@ void OnDownloadFinished(bool allSucceeded)
 	AttemptJoin(plan, false);
 }
 
+// [Kaori-Chani] Asks for every file the server gave a digest for and joins on the answer, at once when it gave none.
+void AttemptJoin(const JoinPlan &plan, bool mayDownload)
+{
+	// [rc4l] The file search learns Doomseeker's and GZDoom's folders first, so a mod another tool downloaded is not downloaded again.
+	zx::RegisterKnownWadDirectories();
+	DropFileCheck();
+
+	std::vector<zx::resolvejob::Want> wants;
+	if (plan.iwadName.IsNotEmpty() && plan.iwadHash.IsNotEmpty())
+	{
+		// [rc4l] An IWAD in the player's WAD folders counts too, once their index is ready.
+		zx::wadfolders::PrepareLookup(plan.iwadName.GetChars());
+		TArray<FString> copies;
+		zx::FindAllIwadsInEngineSearchPaths(plan.iwadName.GetChars(), copies);
+
+		zx::resolvejob::Want want(kIwadKey, plan.iwadName.GetChars(), plan.iwadHash.GetChars());
+		for (unsigned i = 0; i < copies.Size(); ++i)
+			want.copies.push_back(copies[i].GetChars());
+		if (!want.copies.empty())
+			wants.push_back(want);
+	}
+	for (const std::string &wad : plan.wads)
+	{
+		const std::map<std::string, std::string>::const_iterator it = plan.wadHashes.find(wad);
+		if (( it != plan.wadHashes.end( )) && !it->second.empty( ))
+			wants.push_back(zx::resolvejob::Want(wad, wad, it->second));
+	}
+
+	if (wants.empty())
+	{
+		FinishJoin(plan, mayDownload, VerifiedCopies());
+		return;
+	}
+
+	g_check.plan = plan;
+	g_check.mayDownload = mayDownload;
+	g_check.wants = wants;
+	g_check.restarts = restart;
+	Printf("Checking your files for %s...\n", plan.serverName.GetChars());
+}
+
+// [Kaori-Chani] Carries a waiting check on, and its join once every file has its answer.
+void StepFileCheck()
+{
+	if (g_check.wants.empty())
+		return;
+
+	// [Kaori-Chani] Read before the claim, as the worker leaves its answers before it says it has stopped.
+	const bool running = zx::resolvejob::Running();
+	std::vector<zx::resolvejob::Answer> answers;
+	const bool claimed = ( g_check.token >= 0 ) && zx::resolvejob::Tick(g_check.token, answers);
+
+	switch (zx::ComputeJoinCheckStep(g_check.restarts != restart, claimed && ( answers.size() == g_check.wants.size() ), running))
+	{
+	case zx::JoinCheckStep::Wait:
+		return;
+
+	case zx::JoinCheckStep::Drop:
+		DropFileCheck();
+		return;
+
+	case zx::JoinCheckStep::Ask:
+		{
+			const int token = zx::resolvejob::NextToken();
+			g_check.token = zx::resolvejob::Begin(g_check.wants, token) ? token : -1;
+		}
+		return;
+
+	case zx::JoinCheckStep::Join:
+		break;
+	}
+
+	VerifiedCopies verified;
+	for (const zx::resolvejob::Answer &answer : answers)
+		verified[answer.key] = answer.path;
+
+	// [Kaori-Chani] Taken and cleared first, since a join that works never comes back here.
+	const FileCheck done = g_check;
+	g_check = FileCheck();
+	FinishJoin(done.plan, done.mayDownload, verified);
+}
+
 // Returns false and reports to the player if the join could not be started; never tears down on that
 // path. A started download also returns false -- nothing has been joined yet, and OnDownloadFinished
 // takes it from there.
-bool AttemptJoin(const JoinPlan &plan, bool mayDownload)
+bool FinishJoin(const JoinPlan &plan, bool mayDownload, const VerifiedCopies &verifiedCopies)
 {
+	// [Kaori-Chani] A file the server sent no digest for was not asked about, and reads as unverified.
+	const auto verifiedCopy = [&verifiedCopies](const std::string &key) -> FString
+	{
+		const VerifiedCopies::const_iterator it = verifiedCopies.find(key);
+		return ( it != verifiedCopies.end( )) ? FString(it->second.c_str()) : FString();
+	};
+
 	// [rc4l] The IWAD needs resolving too, and for the same reason the PWADs do: the server sends a
 	// bare name ("doom2.wad") and the file is wherever the player keeps their WADs. Passing the name
 	// through unresolved made RequestReload's loadability check test it against the working directory
@@ -247,10 +350,6 @@ bool AttemptJoin(const JoinPlan &plan, bool mayDownload)
 	// since the whole point of the search path is that WADs live elsewhere.
 	FString iwadPath;
 	std::vector<zx::waddownload::WantedFile> missing;
-
-	// [rc4l] Teach the file search about Doomseeker's and GZDoom's folders before resolving anything:
-	// a mod already downloaded through another tool should not be downloaded again.
-	zx::RegisterKnownWadDirectories();
 
 	if (plan.iwadName.IsNotEmpty())
 	{
@@ -270,21 +369,12 @@ bool AttemptJoin(const JoinPlan &plan, bool mayDownload)
 			TArray<FString> candidates;
 			zx::FindAllIwadsInEngineSearchPaths(plan.iwadName.GetChars(), candidates);
 
-			for (unsigned i = 0; i < candidates.Size(); ++i)
+			iwadPath = verifiedCopy(kIwadKey);
+			if (iwadPath.IsNotEmpty() && candidates.Size() > 0 &&
+				!zx::ComputeSamePath(iwadPath.GetChars(), candidates[0].GetChars()))
 			{
-				char hex[33];
-				if (!zx::Md5OfFile(candidates[i].GetChars(), hex, sizeof hex))
-					continue;
-				if (!join_HexEquals(hex, std::string(plan.iwadHash.GetChars())))
-					continue;
-
-				iwadPath = candidates[i];
-				if (i > 0)
-				{
-					Printf(TEXTCOLOR_GREEN "Using the copy of %s that matches this server.\n"
-						TEXTCOLOR_NORMAL, plan.iwadName.GetChars());
-				}
-				break;
+				Printf(TEXTCOLOR_GREEN "Using the copy of %s that matches this server.\n"
+					TEXTCOLOR_NORMAL, plan.iwadName.GetChars());
 			}
 
 			if (iwadPath.IsEmpty() && candidates.Size() > 0)
@@ -368,8 +458,7 @@ bool AttemptJoin(const JoinPlan &plan, bool mayDownload)
 		const std::string md5 = ( it != plan.wadHashes.end( )) ? it->second : std::string( );
 
 		// [Doruk-Aksoy] Content before name: with a digest, every copy (store, download folder, search paths, WAD folders) is checked against it.
-		const FString verified = md5.empty() ? FString()
-			: zx::waddownload::FindVerifiedCopy(plan.wads[i].c_str(), md5.c_str());
+		const FString verified = verifiedCopy(plan.wads[i]);
 
 		std::vector<std::string> named;
 		if (verified.IsEmpty())
@@ -482,7 +571,7 @@ namespace zx
 {
 
 // [Doruk-Aksoy] Joins the row on what it says now; JoinSelectedServer asks the server again before this runs.
-static bool JoinServerNow(LONG lServer)
+static void JoinServerNow(LONG lServer)
 {
 	// [rc4l] A transfer already running is no longer a refusal. It used to be -- "still downloading,
 	// use fua_download_stop" -- which is what made picking a second server a dead end, and worse, the
@@ -511,7 +600,7 @@ static bool JoinServerNow(LONG lServer)
 			"\n\npress a key.", plan.serverName.GetChars(), static_cast<int>( lPlayers ),
 			static_cast<int>( lMaxClients ));
 		zx::ShowBrowserNotice(msg.GetChars());
-		return false;
+		return;
 	}
 	plan.wads = ComputeJoinWadList(plan.iwadName.GetChars(), ServerPwadNames(lServer));
 
@@ -554,7 +643,7 @@ static bool JoinServerNow(LONG lServer)
 		plan.lastResortSites.push_back(directUrl.GetChars());
 
 	plan.valid = true;
-	return AttemptJoin(plan, true);
+	AttemptJoin(plan, true);
 }
 
 // [Doruk-Aksoy] The row a join is asking again, or -1, and when it asked: the browser lists a server as it first answered this session.
@@ -572,6 +661,7 @@ bool JoinSelectedServer()
 	}
 
 	// [Doruk-Aksoy] Asked again first, so a server restarted onto other files is joined on those; JoinTick joins on the answer.
+	DropFileCheck();
 	BROWSER_RecheckServer((ULONG)lServer);
 	g_recheckSlot = lServer;
 	g_recheckStartMS = I_MSTime();
@@ -630,6 +720,7 @@ void SetPendingResume( ResumeProc proc, const char *readyName )
 {
 	// Replaces whatever was pending. Two things cannot be waiting on one transfer, and the last one
 	// asked for is the one the player is looking at.
+	DropFileCheck();
 	g_pending = JoinPlan();
 	g_pendingProc = proc;
 	g_pendingProcName = ( readyName != NULL ) ? readyName : "";
@@ -722,6 +813,7 @@ void JoinTick()
 		return;
 
 	StepJoinRecheck( );
+	StepFileCheck( );
 	StepJoinSilence( );
 
 	// Connected and playing -- whatever happens from here is not a failed join.
@@ -909,7 +1001,9 @@ void DrawJoinReadyNotice( bool afterMenus )
 	if ( afterMenus != ( menuactive != MENU_Off ))
 		return;
 
-	const FString progress = zx::waddownload::StatusLine( );
+	FString progress = zx::waddownload::StatusLine( );
+	if ( progress.IsEmpty( ) && !g_check.wants.empty( ))
+		progress.Format( "Checking your files for %s", g_check.plan.serverName.GetChars( ));
 	const bool bReady = g_readyPending;
 
 	if ( !bReady && progress.IsEmpty( ))

@@ -65,6 +65,9 @@ struct ResolveStep
 std::vector<ResolveStep> PlanFileResolve(const std::string &name, const std::string &md5Hex,
 	const std::string &downloadDir, const std::vector<std::string> &searchHits);
 
+// [Kaori-Chani] The steps for copies already found, each once and each read, in the order given.
+std::vector<ResolveStep> ComputeCopySteps(const std::vector<std::string> &copies);
+
 // [rc4l] Whether the file at `path` is called `name`, ignoring case and whichever separator the path uses.
 bool ComputeFileIsNamed(const std::string &path, const std::string &name);
 

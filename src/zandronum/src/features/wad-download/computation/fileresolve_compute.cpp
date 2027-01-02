@@ -5,6 +5,8 @@
 
 #include "features/wad-download/computation/wadstore_compute.h"
 
+#include <algorithm>
+
 namespace zx
 {
 
@@ -105,6 +107,18 @@ bool ComputeFileIsNamed(const std::string &path, const std::string &name)
 bool ComputeSamePath(const std::string &a, const std::string &b)
 {
 	return PathKey(a) == PathKey(b);
+}
+
+std::vector<ResolveStep> ComputeCopySteps(const std::vector<std::string> &copies)
+{
+	std::vector<ResolveStep> steps;
+	for (const std::string &copy : copies)
+	{
+		const bool again = std::any_of(steps.begin(), steps.end(), [&copy](const ResolveStep &step) { return ComputeSamePath(step.path, copy); });
+		if (!copy.empty() && !again)
+			steps.push_back(ResolveStep(copy, ResolveCheck::Hash));
+	}
+	return steps;
 }
 
 JoinWadPick ComputeJoinWadPick(bool haveDigest, const std::string &verified,

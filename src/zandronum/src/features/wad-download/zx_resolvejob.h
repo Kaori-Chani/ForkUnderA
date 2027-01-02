@@ -37,6 +37,8 @@ struct Want
 	std::string key;
 	std::string name;
 	std::string md5;
+	// [Kaori-Chani] The copies to look through, when the caller's search is its own (an IWAD's); empty searches for `name`.
+	std::vector<std::string> copies;
 
 	Want() {}
 	Want(const std::string &k, const std::string &n, const std::string &m)
@@ -53,6 +55,9 @@ struct Answer
 	Answer(const std::string &k, const std::string &p) : key(k), path(p) {}
 };
 
+// [Kaori-Chani] A claim no other caller has, for Begin and Tick; main thread only.
+int NextToken();
+
 // Start a run. MAIN THREAD ONLY -- it plans each want, which reads GameConfig.
 //
 // Refuses while one is already running, so calling it from a draw is safe: ask every frame, and the
@@ -61,7 +66,7 @@ struct Answer
 // `token` is the caller's claim on the result and is echoed back by Tick. There is ONE worker and
 // more than one screen wants it -- the CUSTOM list and the NEW tab's restore -- so a token that is
 // merely a per-caller counter would eventually collide and one screen would apply the other's
-// answers. Callers take theirs from a single shared counter; see the menu's NextVerifyToken.
+// answers. Callers take theirs from a single shared counter, NextToken.
 bool Begin(const std::vector<Want> &wants, int token);
 
 // [rc4l] Claim finished answers, if they are yours. Main thread only, once a frame.

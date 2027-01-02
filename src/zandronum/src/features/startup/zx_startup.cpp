@@ -9,25 +9,28 @@
 
 #ifdef _WIN32
 void I_PumpStartupWindow();
+void I_KeepWindowAnswering();
 #endif
 
 namespace {
 bool g_up;
+bool g_restarting;
 zx::startup::Pulse g_pulse;
 }
 
 namespace zx { namespace startup {
 
-void Begin() { g_up = true; }
+void Begin() { g_up = true; g_restarting = false; }
+void BeginRestart() { g_up = true; g_restarting = true; }
 void End() { g_up = false; }
 
 void Beat(const char *work, unsigned done, unsigned total)
 {
 	if (!g_up) return;
 	const BeatDue due = ComputeBeat(g_pulse, work, I_MSTime());
-	if (due.say) Printf("%s\n", ComputeBeatLine(work, done, total).c_str());
+	if (due.say && !g_restarting) Printf("%s\n", ComputeBeatLine(work, done, total).c_str());
 #ifdef _WIN32
-	if (due.pump) I_PumpStartupWindow();
+	if (due.pump) g_restarting ? I_KeepWindowAnswering() : I_PumpStartupWindow();
 #endif
 }
 

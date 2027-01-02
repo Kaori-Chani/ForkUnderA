@@ -4013,12 +4013,14 @@ void D_DoomMain (void)
 			}
 		}
 
+		zx::startup::End ();   // [Kaori-Chani] a restart's loading ends here
 		try
 		{
 			D_DoomLoop ();		// never returns
 		}
 		catch (CRestartException &)
 		{
+			zx::startup::BeginRestart ();
 			// Music and sound should be stopped first
 			S_StopMusic(true);
 			S_StopAllChannels ();
