@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { windowKind, parseWindowLines, listScript, HIDDEN_DESKTOP_PREFIX, shotScript, resizeScript, gameWindowOf, activateScript, postScript, parseShotLine, parseXwd } from "../src/window.mjs";
+import { windowKind, parseWindowLines, listScript, HIDDEN_DESKTOP_PREFIX, shotScript, resizeScript, gameWindowOf, activateScript, postScript, parseShotLine, parseXwd, originScript, parseOriginLine, pressScript } from "../src/window.mjs";
 
 // [rc4l] Queue #41 was read off a hung GL window and a minimized backend one, with PowerShell written beside the tool each time.
 test("a window is the game's by its title", () => {
@@ -68,6 +68,20 @@ test("a resize keeps the window where it stands and sizes the instance's game wi
   assert.equal(gameWindowOf([w(2, "game"), w(1, null), w(1, "game")], 1).hwnd, "1game");
   assert.equal(gameWindowOf([w(1, null)], 1), null);
   assert.equal(gameWindowOf([w(2, "game")], 1), null);
+});
+
+test("a client area's origin is asked on the window's own desktop and read back signed", () => {
+  const s = originScript("77");
+  assert.match(s, /\$h = \[IntPtr\]77\nEnter-FuaDesktop \$h/);
+  assert.match(s, /ClientToScreen\(\$h, \[ref\]\$p\)/);
+  assert.deepEqual(parseOriginLine("noise\r\nORIGIN|-8|31\r\n"), { x: -8, y: 31 });
+  assert.equal(parseOriginLine(""), null);
+});
+
+test("a held press is posted once, from the user's desktop or a hidden one, with the left button down", () => {
+  const s = pressScript("77", [0xa1, 2, -65000]);
+  assert.match(s, /::Post\(\[IntPtr\[\]\]\(@\(\[IntPtr\]::Zero\) \+ \$fuaDesks\.ToArray\(\)\), \[IntPtr\]77, 161, 2, -65000\)/);
+  assert.match(s, /keys\[1\] = 0x80; SetKeyboardState\(keys\);\n\s+posted = PostMessage/);
 });
 
 test("a shot line gives whether the window was captured and its client size", () => {

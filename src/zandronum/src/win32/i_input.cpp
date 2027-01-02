@@ -113,6 +113,7 @@
 #include "features/acs-keyinput/keyinput.h"   // [Doruk-Aksoy] A CLIENTSIDE script's UI mode
 #include "features/acs-keyinput/uipointer.h"   // [Doruk-Aksoy] ScaleUiPointer, PumpUiPointer
 #include "features/mouse-capture/computation/pointermove_compute.h"   // [Doruk-Aksoy] ComputePointerMoved
+#include "features/window-drag/windowdrag.h"   // [Kaori-Chani] HandleMessage
 
 // Prototypes and declarations.
 #include "rawinput.h"
@@ -488,6 +489,12 @@ LRESULT CALLBACK WndProc (HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			}
 		}
 		return DefWindowProc(hWnd, message, wParam, lParam);
+	}
+
+	// [Kaori-Chani] A drag of the window's frame runs here, as Windows' own drag loop would hold the whole game until the button came up.
+	if (zx::windowdrag::HandleMessage(hWnd, message, wParam, lParam, &result))
+	{
+		return result;
 	}
 
 	if (CallHook(Keyboard, hWnd, message, wParam, lParam, &result))

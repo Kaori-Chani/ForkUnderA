@@ -11,7 +11,8 @@ bool ComputeWantNativeMouse(const NativeMouseInputs &in)
 		return true;
 
 	// [Doruk-Aksoy] Fullscreen used to skip this, so alt-tab left the raw grab on and the pointer could not reach another monitor.
-	if (!in.foreground || in.preferNative)
+	// [Kaori-Chani] A grab mid-drag would put the pointer, and the window on it, in the middle of the window.
+	if (!in.foreground || in.preferNative || in.windowDrag)
 		return true;
 
 	if (in.fullscreen)

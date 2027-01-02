@@ -11,7 +11,7 @@ What the game does with the mouse each tic: whether relative motion aims, whethe
 ## In-engine hooks
 
 - `posix/sdl/i_input.cpp`: `I_CheckNativeMouse` follows `ComputeMouseCapture`, held while the host (`posix/sdl/sdlhost.h`) says the window has the mouse, and the event pump reads motion and clicks by it.
-- `win32/i_mouse.cpp`: `I_CheckNativeMouse` follows `ComputeWantNativeMouse`.
+- `win32/i_mouse.cpp`: `I_CheckNativeMouse` follows `ComputeWantNativeMouse`. A drag of the window (`features/window-drag`) keeps the pointer Windows' own.
 - `win32/i_input.cpp`: `GUIWndProcHook` posts a `WM_MOUSEMOVE` as `EV_GUI_MouseMove` only when `ComputePointerMoved` says it moved.
 
 ## Tests

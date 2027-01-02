@@ -649,6 +649,7 @@ set( ZDOOM_LIBS ${ZDOOM_LIBS} ${CMAKE_DL_LIBS} )
 
 # Start defining source files for ZDoom
 set( PLAT_WIN32_SOURCES
+	features/window-drag/windowdrag.cpp
 	features/materials/hqnx_asm/hq2x_asm.cpp
 	features/materials/hqnx_asm/hq3x_asm.cpp
 	features/materials/hqnx_asm/hq4x_asm.cpp

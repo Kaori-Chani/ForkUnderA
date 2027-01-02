@@ -35,6 +35,7 @@ public class FuaWin {
   [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool repaint);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -44,6 +45,7 @@ public class FuaWin {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr OpenDesktop(string name, uint flags, bool inherit, uint access);
   [DllImport("user32.dll")] public static extern bool EnumDesktopWindows(IntPtr desk, EnumProc p, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetThreadDesktop(IntPtr desk);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }
 "@`;
@@ -99,6 +101,63 @@ $ok = [FuaWin]::PrintWindow($h, $hdc, 3); $g.ReleaseHdc($hdc); $g.Dispose()
 $bmp.Save('${String(out).replace(/'/g, "''")}')
 "SHOT|{0}|{1}|{2}" -f [int]$ok, $r.R, $r.B
 `;
+}
+
+const PRESS = `Add-Type @"
+using System; using System.Threading; using System.Runtime.InteropServices;
+public class FuaPress {
+  [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] static extern bool SetThreadDesktop(IntPtr desk);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool PeekMessage(byte[] m, IntPtr h, uint a, uint b, uint remove);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] keys);
+  [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] keys);
+  public static bool Post(IntPtr[] desks, IntPtr h, uint m, long w, long l) {
+    bool posted = false;
+    foreach (IntPtr desk in desks) {
+      IntPtr d = desk;
+      Thread t = new Thread(delegate() {
+        if (d != IntPtr.Zero) SetThreadDesktop(d);
+        uint pid, me = GetCurrentThreadId(), to = GetWindowThreadProcessId(h, out pid);
+        PeekMessage(new byte[64], IntPtr.Zero, 0, 0, 0);
+        if (posted || !AttachThreadInput(me, to, true)) return;
+        byte[] keys = new byte[256]; GetKeyboardState(keys); keys[1] = 0x80; SetKeyboardState(keys);
+        posted = PostMessage(h, m, (IntPtr)w, (IntPtr)l);
+        Thread.Sleep(300);
+        AttachThreadInput(me, to, false);
+      });
+      t.Start(); t.Join();
+    }
+    return posted;
+  }
+}
+"@`;
+
+// [Kaori-Chani] The script that posts one message to window hwnd with the left button down as its thread sees it, printing "PRESSED|1" when it did: Windows' own drag of a title bar starts only for a button that is down.
+// [Kaori-Chani] A thread shares another's keys only from its desktop, so each is tried from a new thread, the user's first.
+export function pressScript(hwnd, [m, w, l]) {
+  return `${PRELUDE}
+${PRESS}
+"PRESSED|{0}" -f [int][FuaPress]::Post([IntPtr[]](@([IntPtr]::Zero) + $fuaDesks.ToArray()), [IntPtr]${Number(hwnd)}, ${Number(m)}, ${Number(w)}, ${Number(l)})
+`;
+}
+
+// [Kaori-Chani] The script that prints where on the screen window hwnd's client area begins, "ORIGIN|x|y", which a mouse message's coordinates count from.
+export function originScript(hwnd) {
+  return `${PRELUDE}
+$h = [IntPtr]${Number(hwnd)}
+Enter-FuaDesktop $h
+$p = New-Object FuaWin+POINT
+if ([FuaWin]::ClientToScreen($h, [ref]$p)) { "ORIGIN|{0}|{1}" -f $p.X, $p.Y }
+`;
+}
+
+// [Kaori-Chani] What originScript printed as {x, y}, or null.
+export function parseOriginLine(text) {
+  const m = /^ORIGIN\|(-?\d+)\|(-?\d+)\s*$/m.exec(String(text || ""));
+  return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
 }
 
 // [rc4l] The script that sizes window hwnd to width by height where it stands, as dragging its corner does, printing "SIZED|1" when it took.
@@ -195,6 +254,18 @@ function shotX11Window(pid, out) {
   const img = r.status === 0 ? parseXwd(r.stdout) : null;
   if (img) writePNG(out, img.w, img.h, img.rgb);
   return { ok: !!img, width: img ? img.w : 0, height: img ? img.h : 0, out };
+}
+
+// [Kaori-Chani] Posts one message ([message, wParam, lParam]) to process pid's game window as a press that is still held (Windows only), false when it could not.
+export function pressEngineWindow(pid, message) {
+  const target = gameWindowOf(engineWindows().windows, pid);
+  return !!target && runPowerShell(pressScript(target.hwnd, message)).includes("PRESSED|1");
+}
+
+// [Kaori-Chani] Where on the screen process pid's game window's client area begins, or null when it has no window (Windows only).
+export function clientOrigin(pid) {
+  const target = gameWindowOf(engineWindows().windows, pid);
+  return target ? parseOriginLine(runPowerShell(originScript(target.hwnd))) : null;
 }
 
 // [rc4l] Sizes process pid's game window to width by height, false when it has none.

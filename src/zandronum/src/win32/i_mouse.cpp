@@ -23,6 +23,7 @@
 #include "features/mouse-capture/computation/nativemouse_compute.h"   // [Doruk-Aksoy] ComputeWantNativeMouse
 #include "features/acs-keyinput/keyinput.h"   // [Doruk-Aksoy] A CLIENTSIDE script's UI mode
 #include "features/acs-keyinput/uipointer.h"   // [Doruk-Aksoy] HoldUiPointer, PumpUiPointer
+#include "features/window-drag/windowdrag.h"   // [Kaori-Chani] Holding
 
 // MACROS ------------------------------------------------------------------
 
@@ -282,6 +283,7 @@ void I_CheckNativeMouse(bool preferNative)
 	in.paused = paused != 0;
 	in.demoPlayback = demoplayback;
 	in.inputLocked = MCP_InputLocked();
+	in.windowDrag = zx::windowdrag::Holding();
 	const bool want_native = zx::ComputeWantNativeMouse(in);
 
 	// [Doruk-Aksoy] The pointer goes back before the mouse is let go, which puts it where the player had left it.

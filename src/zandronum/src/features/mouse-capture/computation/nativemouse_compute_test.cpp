@@ -47,6 +47,13 @@ TEST(NativeMouse, WindowedReleasesOutOfFrontOrOnRequest)
 	EXPECT_TRUE(ComputeWantNativeMouse(in));
 }
 
+TEST(NativeMouse, ADragOfTheWindowKeepsThePointerWhileTheGamePlaysOn)
+{
+	NativeMouseInputs in = Playing(false);
+	in.windowDrag = true;
+	EXPECT_TRUE(ComputeWantNativeMouse(in));
+}
+
 TEST(NativeMouse, FullscreenMenuTakesThePointerOnlyWithMenuMouse)
 {
 	NativeMouseInputs in = Playing(true);
